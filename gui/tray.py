@@ -46,10 +46,11 @@ class TrayController(QObject):
         return self._available
 
     def _build_icons(self) -> dict[str, QIcon]:
-        icons = {"default": create_app_icon()}
+        # tray=True：托盘只用到 16–48，没必要为每个变体渲染 9 个尺寸
+        icons = {"default": create_app_icon(tray=True)}
         for segment in _SEGMENT_ICON_KEY:
-            icons[segment] = create_app_icon(segment)
-        icons["paused"] = create_app_icon(None, dimmed=True)
+            icons[segment] = create_app_icon(segment, tray=True)
+        icons["paused"] = create_app_icon(None, dimmed=True, tray=True)
         return icons
 
     def _build(self) -> None:

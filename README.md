@@ -201,6 +201,7 @@ journalctl --user -u ddw.service -n 50
 | 登录界面还是旧图 | 未执行一次性初始化，或 `/var/lib/ddw` 不可写；`ddw info` 看 `login_sync_initialized` |
 | GUI 起不来，提示缺 PyQt6 | 用 `/usr/bin/python3`，或 `DDW_PYTHON=/usr/bin/python3 ddw-gui` |
 | 托盘图标不显示 | Wayland 需要 StatusNotifier 支持；此时关窗即退出，属预期行为 |
+| 启动器 / 任务栏显示默认「文件」图标 | KDE 的 sycoca 或图标缓存陈旧。运行 `kbuildsycoca6 --noincremental`；仍不行就跑 `./verify/check-desktop-integration.sh` 精确定位是哪一环断了 |
 | `ddw info` 第一次很慢 | 正在解压主题（Mojave 132MB），之后走缓存 |
 | 缓存占空间 | `ddw clear-cache`；三套 Apple 主题解压后约 360MB |
 
@@ -214,6 +215,7 @@ cargo test                       # 19 个单测
 
 ./verify/isolated-cli-smoke.sh   # 隔离环境跑 CLI（真实系统零写入）
 ./verify/gui-offscreen-smoke.sh  # offscreen 跑 GUI 自检 + 单实例
+./verify/check-desktop-integration.sh   # 图标/启动器集成（必须在真实图形会话里跑）
 ./verify/make-screenshot.py ...  # 重新生成 docs/screenshot.png
 ```
 

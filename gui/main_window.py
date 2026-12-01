@@ -957,9 +957,11 @@ class MainWindow(QMainWindow):
 
         ok = pixmap is not None and slices >= 14
         status = "OK" if ok else "FAIL"
+        icon_sizes = len(create_app_icon().availableSizes())
         print(
             f"SELFTEST {status} preview={1 if pixmap is not None else 0} "
-            f"timeline={slices} tray={tray_available} stall_ms={stall:.0f}"
+            f"timeline={slices} tray={tray_available} "
+            f"icon_sizes={icon_sizes} stall_ms={stall:.0f}"
         )
         if stall > 800:
             print(f"SELFTEST WARN main-thread stall {stall:.0f} ms exceeds 800 ms")

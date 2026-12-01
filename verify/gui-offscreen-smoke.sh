@@ -69,6 +69,12 @@ if echo "$out" | grep -qoE "stall_ms=[0-9]+"; then
 else
   no "自检输出缺少 stall_ms 字段"
 fi
+if echo "$out" | grep -qoE "icon_sizes=[0-9]+"; then
+  icon_sizes=$(echo "$out" | grep -oE "icon_sizes=[0-9]+" | cut -d= -f2)
+  [[ "$icon_sizes" -ge 8 ]] && ok "图标 $icon_sizes 个尺寸（>=8）" || no "图标只有 $icon_sizes 个尺寸"
+else
+  no "自检输出缺少 icon_sizes 字段"
+fi
 
 echo
 echo "--- 自检：热缓存（应复用已解压主题）---"

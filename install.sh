@@ -44,8 +44,11 @@ done
 BIN_DIR="$PREFIX/bin"
 LIB_DIR="$PREFIX/lib/ddw"
 APP_DIR="$PREFIX/share/applications"
-ICON_DIR="$PREFIX/share/icons/hicolor/scalable/apps"
+ICON_ROOT="$PREFIX/share/icons/hicolor"
+ICON_DIR="$ICON_ROOT/scalable/apps"
 AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
+# .desktop 的 Icon= 用这个绝对路径，不走图标主题查找
+ICON_PATH="$ICON_DIR/ddw.svg"
 
 # 执行或仅打印
 run() {
@@ -73,6 +76,9 @@ if [[ $DO_UNINSTALL -eq 1 ]]; then
   run rm -rf "$LIB_DIR"
   run rm -f "$APP_DIR/$DESKTOP_ID"
   run rm -f "$ICON_DIR/ddw.svg"
+  for size in 16 22 24 32 48 64 128 256; do
+    run rm -f "$ICON_ROOT/${size}x${size}/apps/ddw.png"
+  done
   run rm -f "$AUTOSTART_DIR/$DESKTOP_ID"
 
   echo
@@ -168,11 +174,46 @@ LAUNCHER_EOF
   chmod 755 "$LAUNCHER"
 fi
 
-run install -Dm644 "$SCRIPT_DIR/assets/ddw.svg" "$ICON_DIR/ddw.svg"
+# 图标：SVG（矢量）供图标主题查找，多尺寸 PNG 供固定尺寸取用
+ICON_SIZES="16 22 24 32 48 64 128 256"
+run install -Dm644 "$SCRIPT_DIR/assets/ddw.svg" "$ICON_PATH"
 
-# .desktop
+if [[ $DRY_RUN -eq 1 ]]; then
+  printf '  [dry-run] render PNG icons {%s} -> %s/<N>x<N>/apps/ddw.png\n' "$ICON_SIZES" "$ICON_ROOT"
+else
+  # PNG 由 gui/widgets.py 的渲染函数生成，和运行时窗口图标是同一份几何，
+  # 不会出现"安装的图标"与"进程内画的图标"两套图形各自漂移。
+  "$PYTHON" - "$SCRIPT_DIR" "$ICON_ROOT" $ICON_SIZES <<'PY_ICONS'
+import os
+import pathlib
+import sys
+
+repo = sys.argv[1]
+root = pathlib.Path(sys.argv[2])
+sizes = [int(value) for value in sys.argv[3:]]
+
+sys.path.insert(0, repo)
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtWidgets import QApplication  # noqa: E402
+
+_app = QApplication([])
+
+from gui.widgets import save_app_icon_png  # noqa: E402
+
+for size in sizes:
+    target_dir = root / f"{size}x{size}" / "apps"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / "ddw.png"
+    if not save_app_icon_png(size, str(target)):
+        raise SystemExit(f"failed to write {target}")
+PY_ICONS
+  info "已生成 ${ICON_SIZES// /, } 像素的 PNG 图标"
+fi
+
+# .desktop：Icon 用绝对路径，绕开图标主题查找
 DESKTOP_TMP="$(mktemp)"
-sed -e "s|@EXEC@|$BIN_DIR/ddw-gui|g" -e "s|@ICON@|ddw|g" \
+sed -e "s|@EXEC@|$BIN_DIR/ddw-gui|g" -e "s|@ICON_PATH@|$ICON_PATH|g" \
   "$SCRIPT_DIR/assets/ddw-gui.desktop.in" > "$DESKTOP_TMP"
 run install -Dm644 "$DESKTOP_TMP" "$APP_DIR/$DESKTOP_ID"
 rm -f "$DESKTOP_TMP"
@@ -181,7 +222,30 @@ if command -v update-desktop-database >/dev/null 2>&1; then
   run update-desktop-database "$APP_DIR" || true
 fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-  run gtk-update-icon-cache -q -t -f "$PREFIX/share/icons/hicolor" || true
+  run gtk-update-icon-cache -q -t -f "$ICON_ROOT" || true
+fi
+# KDE 的 Kickoff / 任务栏读的是 sycoca 数据库，不是 .desktop 文件本身。
+# 不重建的话，新装的 .desktop 会一直沿用旧缓存——表现就是"启动器里还是默认文件图标"。
+if command -v kbuildsycoca6 >/dev/null 2>&1; then
+  if [[ $DRY_RUN -eq 1 ]]; then
+    printf '  [dry-run] kbuildsycoca6 --noincremental\n'
+  else
+    info "刷新 KDE 应用缓存（kbuildsycoca6）"
+    kbuildsycoca6 --noincremental >/dev/null 2>&1 \
+      || warn "kbuildsycoca6 执行失败；若启动器图标未更新，请手动运行一次"
+  fi
+fi
+
+# KDE 的图标缓存（icon-cache.kcache）会把"查不到"这个结果也缓存下来。
+# 如果它比图标文件旧，就一直显示默认文件图标 —— 这里是纯粹的缓存，删掉会自建。
+KDE_ICON_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/icon-cache.kcache"
+if [[ -f "$KDE_ICON_CACHE" && "$ICON_PATH" -nt "$KDE_ICON_CACHE" ]]; then
+  if [[ $DRY_RUN -eq 1 ]]; then
+    printf '  [dry-run] rm -f %s（图标缓存比图标旧，需重建）\n' "$KDE_ICON_CACHE"
+  else
+    info "图标缓存比图标旧，删除以强制重建"
+    rm -f "$KDE_ICON_CACHE"
+  fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -193,7 +257,7 @@ if [[ $DO_AUTOSTART -eq 1 ]]; then
   if [[ $DRY_RUN -eq 1 ]]; then
     printf '  [dry-run] write %s\n' "$AUTOSTART_DIR/$DESKTOP_ID"
   else
-    sed -e "s|@EXEC@|$BIN_DIR/ddw-gui|g" -e "s|@ICON@|ddw|g" \
+    sed -e "s|@EXEC@|$BIN_DIR/ddw-gui|g" -e "s|@ICON_PATH@|$ICON_PATH|g" \
       "$SCRIPT_DIR/assets/ddw-gui.desktop.in" > "$AUTOSTART_DIR/$DESKTOP_ID"
     printf 'X-GNOME-Autostart-enabled=true\n' >> "$AUTOSTART_DIR/$DESKTOP_ID"
   fi

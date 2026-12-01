@@ -49,21 +49,37 @@ def format_iso_hhmm(iso_str: str | None) -> str:
         return iso_str
 
 
-def create_app_icon(segment: str | None = None, dimmed: bool = False) -> QIcon:
-    """Create a crisp sun/moon split desktop wallpaper icon for window & tray.
+_ICON_BASE = 64.0
+# 应用/窗口图标：KWin 实测会请求 96px，2x 屏还要更大，所以铺满 16–256。
+_APP_SIZES = (16, 22, 24, 32, 48, 64, 96, 128, 256)
+# 托盘图标实际只用到 16–48，没必要为 6 个变体各生成 9 个尺寸。
+_TRAY_SIZES = (16, 22, 24, 32, 48)
+# 小于这个尺寸就不画时段色环：7px 的环在 16px 图标上会糊成一团色块。
+_SEGMENT_MIN_SIZE = 24
 
-    `segment` 会在右下角点一个时段色环（托盘图标用），`dimmed` 用于"已暂停"状态。
+
+def _render_icon(size: int, segment: str | None, dimmed: bool) -> QPixmap:
+    """把图标画成指定像素尺寸。
+
+    所有几何量以 64 为基准乘缩放系数。以前只画一张 64×64 交给 Qt 拉伸，
+    任务栏请求 96px 时就会发虚；现在同一份绘制代码直接产出每个尺寸。
     """
-    size = 64
-    pm = QPixmap(size, size)
-    pm.fill(Qt.GlobalColor.transparent)
+    s = size / _ICON_BASE
 
-    painter = QPainter(pm)
+    def px(value: float) -> float:
+        return value * s
+
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+
+    painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-    rect = QRectF(4, 4, size - 8, size - 8)
+    margin = px(4.0)
+    rect = QRectF(margin, margin, size - 2 * margin, size - 2 * margin)
+    radius = px(14.0)
     clip = QPainterPath()
-    clip.addRoundedRect(rect, 14, 14)
+    clip.addRoundedRect(rect, radius, radius)
     painter.setClipPath(clip)
 
     # Day gradient (left)
@@ -90,40 +106,72 @@ def create_app_icon(segment: str | None = None, dimmed: bool = False) -> QIcon:
 
     # Sun circle
     painter.setBrush(QColor("#fef08a"))
-    painter.drawEllipse(QPointF(21, 23), 7.5, 7.5)
+    painter.drawEllipse(QPointF(px(21), px(23)), px(7.5), px(7.5))
 
     # Crescent moon
     moon_outer = QPainterPath()
-    moon_outer.addEllipse(QPointF(44, 41), 8.0, 8.0)
+    moon_outer.addEllipse(QPointF(px(44), px(41)), px(8.0), px(8.0))
     moon_cut = QPainterPath()
-    moon_cut.addEllipse(QPointF(47.5, 38.5), 6.8, 6.8)
+    moon_cut.addEllipse(QPointF(px(47.5), px(38.5)), px(6.8), px(6.8))
     painter.setBrush(QColor("#e0e7ff"))
     painter.drawPath(moon_outer.subtracted(moon_cut))
 
     # Subtle border
     painter.setClipping(False)
     painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.setPen(QPen(QColor(255, 255, 255, 60), 1.5))
-    painter.drawRoundedRect(rect, 14, 14)
+    painter.setPen(QPen(QColor(255, 255, 255, 60), max(1.0, px(1.5))))
+    painter.drawRoundedRect(rect, radius, radius)
 
     # 时段色环：托盘图标上用一小块颜色告诉用户当前处于哪一段
-    if segment and segment in SEGMENT_META:
+    if segment and segment in SEGMENT_META and size >= _SEGMENT_MIN_SIZE:
         _label, hex_color = SEGMENT_META[segment]
-        painter.setPen(QPen(QColor(15, 23, 42, 200), 2.0))
+        painter.setPen(QPen(QColor(15, 23, 42, 200), max(1.0, px(2.0))))
         painter.setBrush(QColor(hex_color))
-        painter.drawEllipse(QPointF(size - 13, size - 13), 7.0, 7.0)
+        painter.drawEllipse(QPointF(px(51), px(51)), px(7.0), px(7.0))
 
     # 暂停态：整体压暗 + 一道斜杠
     if dimmed:
         painter.setBrush(QColor(15, 23, 42, 150))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawRoundedRect(rect, 14, 14)
-        painter.setPen(QPen(QColor(248, 250, 252, 220), 5.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        painter.drawLine(QPointF(18, 46), QPointF(46, 18))
+        painter.drawRoundedRect(rect, radius, radius)
+        painter.setPen(
+            QPen(
+                QColor(248, 250, 252, 220),
+                max(1.5, px(5.0)),
+                Qt.PenStyle.SolidLine,
+                Qt.PenCapStyle.RoundCap,
+            )
+        )
+        painter.drawLine(QPointF(px(18), px(46)), QPointF(px(46), px(18)))
 
     painter.end()
+    return pixmap
 
-    return QIcon(pm)
+
+def create_app_icon(
+    segment: str | None = None,
+    dimmed: bool = False,
+    *,
+    tray: bool = False,
+) -> QIcon:
+    """Create a crisp sun/moon split desktop wallpaper icon for window & tray.
+
+    `segment` 会在右下角点一个时段色环（托盘图标用），`dimmed` 用于"已暂停"状态。
+    `tray=True` 只生成托盘会用到的小尺寸，省掉大半渲染。
+    """
+    icon = QIcon()
+    for size in _TRAY_SIZES if tray else _APP_SIZES:
+        icon.addPixmap(_render_icon(size, segment, dimmed))
+    return icon
+
+
+def save_app_icon_png(size: int, path: str) -> bool:
+    """把应用图标以指定尺寸存成 PNG。
+
+    install.sh 用它生成 hicolor 下的多尺寸图标——复用同一份绘制代码，
+    避免"安装的图标"和"进程内画的图标"变成两套各自维护的图形。
+    """
+    return _render_icon(size, None, False).save(path, "PNG")
 
 
 def create_split_pixmap(

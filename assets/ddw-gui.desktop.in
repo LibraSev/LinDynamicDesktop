@@ -1,3 +1,6 @@
+# Icon 用绝对路径而不是图标名：图标名要依赖图标主题查找（breeze 里没有 ddw，
+# 得回退 hicolor），一旦这条链路不成立就会显示默认文件图标。
+# 下面的图标路径由 install.sh 在安装时注入。
 [Desktop Entry]
 Type=Application
 Version=1.0
@@ -7,9 +10,13 @@ GenericName=Dynamic Wallpaper
 Comment=按太阳位置切换 KDE 桌面、锁屏与登录界面壁纸
 Comment[en]=Time-of-day wallpaper for KDE desktop, lock screen and login screen
 Exec=@EXEC@
-Icon=@ICON@
+Icon=@ICON_PATH@
 Terminal=false
-Categories=Qt;KDE;Utility;Settings;
+# 只留一个主分类（Utility）：同时写 Utility 和 Settings 会让应用在菜单里出现两次。
+Categories=Qt;KDE;Utility;
 Keywords=wallpaper;desktop;dynamic;sunrise;sunset;ddw;
 StartupNotify=true
+X-KDE-StartupNotify=true
+X-GNOME-UsesNotifications=true
+SingleMainWindow=true
 StartupWMClass=ddw-gui
