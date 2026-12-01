@@ -1,0 +1,617 @@
+"""Custom WinDynamicDesktop-style PyQt6 widgets for ddw-gui."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import (
+    QColor,
+    QFont,
+    QIcon,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QPolygonF,
+)
+from PyQt6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+SEGMENT_META: dict[str, tuple[str, str]] = {
+    "sunrise": ("日出", "#f59e0b"),
+    "day": ("白天", "#38bdf8"),
+    "sunset": ("日落", "#fb7185"),
+    "night": ("夜晚", "#6366f1"),
+}
+
+
+def format_iso_hhmm(iso_str: str | None) -> str:
+    if not iso_str:
+        return "--:--"
+    try:
+        dt = datetime.fromisoformat(iso_str)
+        return dt.strftime("%H:%M")
+    except ValueError:
+        return iso_str
+
+
+def create_app_icon() -> QIcon:
+    """Create a crisp sun/moon split desktop wallpaper icon for window & tray."""
+    size = 64
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    rect = QRectF(4, 4, size - 8, size - 8)
+    clip = QPainterPath()
+    clip.addRoundedRect(rect, 14, 14)
+    painter.setClipPath(clip)
+
+    # Day gradient (left)
+    day_grad = QLinearGradient(0, 0, size * 0.6, size)
+    day_grad.setColorAt(0.0, QColor("#38bdf8"))
+    day_grad.setColorAt(1.0, QColor("#f59e0b"))
+    painter.fillRect(rect, day_grad)
+
+    # Night gradient (diagonal right half)
+    night_poly = QPolygonF(
+        [
+            QPointF(size * 0.62, 0),
+            QPointF(size, 0),
+            QPointF(size, size),
+            QPointF(size * 0.36, size),
+        ]
+    )
+    night_grad = QLinearGradient(size * 0.4, 0, size, size)
+    night_grad.setColorAt(0.0, QColor("#312e81"))
+    night_grad.setColorAt(1.0, QColor("#0f172a"))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(night_grad)
+    painter.drawPolygon(night_poly)
+
+    # Sun circle
+    painter.setBrush(QColor("#fef08a"))
+    painter.drawEllipse(QPointF(21, 23), 7.5, 7.5)
+
+    # Crescent moon
+    moon_outer = QPainterPath()
+    moon_outer.addEllipse(QPointF(44, 41), 8.0, 8.0)
+    moon_cut = QPainterPath()
+    moon_cut.addEllipse(QPointF(47.5, 38.5), 6.8, 6.8)
+    painter.setBrush(QColor("#e0e7ff"))
+    painter.drawPath(moon_outer.subtracted(moon_cut))
+
+    # Subtle border
+    painter.setClipping(False)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(QPen(QColor(255, 255, 255, 60), 1.5))
+    painter.drawRoundedRect(rect, 14, 14)
+    painter.end()
+
+    return QIcon(pm)
+
+
+def create_split_pixmap(
+    day_path: Path | None,
+    night_path: Path | None,
+    width: int = 128,
+    height: int = 72,
+    radius: float = 8.0,
+) -> QPixmap:
+    """Render a WinDynamicDesktop-style diagonal day/night split thumbnail."""
+    canvas = QPixmap(width, height)
+    canvas.fill(Qt.GlobalColor.transparent)
+
+    painter = QPainter(canvas)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+
+    clip = QPainterPath()
+    clip.addRoundedRect(QRectF(0, 0, width, height), radius, radius)
+    painter.setClipPath(clip)
+
+    day_pm = _load_cropped_pixmap(day_path, width, height)
+    night_pm = _load_cropped_pixmap(night_path, width, height)
+
+    if day_pm is not None:
+        painter.drawPixmap(0, 0, day_pm)
+    else:
+        grad = QLinearGradient(0, 0, width, height)
+        grad.setColorAt(0.0, QColor("#38bdf8"))
+        grad.setColorAt(1.0, QColor("#fbbf24"))
+        painter.fillRect(0, 0, width, height, grad)
+
+    night_poly = QPolygonF(
+        [
+            QPointF(width * 0.58, 0),
+            QPointF(width, 0),
+            QPointF(width, height),
+            QPointF(width * 0.42, height),
+        ]
+    )
+    night_clip = QPainterPath()
+    night_clip.addPolygon(night_poly)
+    painter.save()
+    painter.setClipPath(clip.intersected(night_clip))
+    if night_pm is not None:
+        painter.drawPixmap(0, 0, night_pm)
+    else:
+        grad = QLinearGradient(width * 0.4, 0, width, height)
+        grad.setColorAt(0.0, QColor("#312e81"))
+        grad.setColorAt(1.0, QColor("#0f172a"))
+        painter.fillRect(0, 0, width, height, grad)
+    painter.restore()
+
+    # Crisp divider line
+    painter.setPen(QPen(QColor(255, 255, 255, 160), 1.4))
+    painter.drawLine(QPointF(width * 0.58, 0), QPointF(width * 0.42, height))
+
+    # Subtle outer border
+    painter.setClipping(False)
+    painter.setPen(QPen(QColor(128, 128, 128, 90), 1.0))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), radius, radius)
+
+    painter.end()
+    return canvas
+
+
+def _load_cropped_pixmap(path: Path | None, width: int, height: int) -> QPixmap | None:
+    if path is None or not path.is_file():
+        return None
+    src = QPixmap(str(path))
+    if src.isNull():
+        return None
+    scaled = src.scaled(
+        width,
+        height,
+        Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    x = max(0, (scaled.width() - width) // 2)
+    y = max(0, (scaled.height() - height) // 2)
+    return scaled.copy(x, y, width, height)
+
+
+class WallpaperPreviewCanvas(QWidget):
+    """Smooth rounded 16:9 wallpaper preview canvas with bottom caption overlay."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._pixmap: QPixmap | None = None
+        self._badge_text: str = ""
+        self._badge_color: QColor = QColor("#38bdf8")
+        self._caption_text: str = "请选择或导入一个 .ddw 动态壁纸主题"
+        self.setMinimumSize(460, 260)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def set_preview(
+        self,
+        image_path: Path | None,
+        segment: str | None = None,
+        caption: str = "",
+    ) -> None:
+        if image_path is not None and image_path.is_file():
+            pm = QPixmap(str(image_path))
+            self._pixmap = None if pm.isNull() else pm
+        else:
+            self._pixmap = None
+
+        if segment and segment in SEGMENT_META:
+            label, hex_color = SEGMENT_META[segment]
+            self._badge_text = label
+            self._badge_color = QColor(hex_color)
+        else:
+            self._badge_text = ""
+        self._caption_text = caption
+        self.update()
+
+    def paintEvent(self, event: Any) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+
+        rect = QRectF(self.rect().adjusted(2, 2, -2, -2))
+        clip = QPainterPath()
+        clip.addRoundedRect(rect, 12.0, 12.0)
+        painter.setClipPath(clip)
+
+        if self._pixmap is not None:
+            target_size = QSize(int(rect.width()), int(rect.height()))
+            scaled = self._pixmap.scaled(
+                target_size,
+                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            sx = max(0, (scaled.width() - target_size.width()) // 2)
+            sy = max(0, (scaled.height() - target_size.height()) // 2)
+            painter.drawPixmap(
+                QRect(int(rect.x()), int(rect.y()), target_size.width(), target_size.height()),
+                scaled,
+                QRect(sx, sy, target_size.width(), target_size.height()),
+            )
+        else:
+            bg = QLinearGradient(rect.topLeft(), rect.bottomRight())
+            bg.setColorAt(0.0, QColor("#1e293b"))
+            bg.setColorAt(1.0, QColor("#0f172a"))
+            painter.fillRect(rect, bg)
+
+            painter.setPen(QColor("#cbd5e1"))
+            font = painter.font()
+            font.setPointSize(11)
+            painter.setFont(font)
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self._caption_text)
+
+        # Bottom translucent caption scrim when an image is displayed
+        if self._pixmap is not None and (self._badge_text or self._caption_text):
+            scrim_h = 44.0
+            scrim_rect = QRectF(rect.x(), rect.bottom() - scrim_h, rect.width(), scrim_h)
+            scrim_grad = QLinearGradient(scrim_rect.topLeft(), scrim_rect.bottomLeft())
+            scrim_grad.setColorAt(0.0, QColor(0, 0, 0, 0))
+            scrim_grad.setColorAt(1.0, QColor(0, 0, 0, 185))
+            painter.fillRect(scrim_rect, scrim_grad)
+
+            x_cursor = rect.x() + 14.0
+            y_center = rect.bottom() - 20.0
+
+            if self._badge_text:
+                badge_font = QFont(painter.font())
+                badge_font.setPointSize(9)
+                badge_font.setBold(True)
+                painter.setFont(badge_font)
+                fm = painter.fontMetrics()
+                tw = fm.horizontalAdvance(self._badge_text)
+                pill = QRectF(x_cursor, y_center - 11.0, tw + 16.0, 22.0)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(self._badge_color)
+                painter.drawRoundedRect(pill, 11.0, 11.0)
+                painter.setPen(QColor("#0f172a") if self._badge_text in ("日出", "白天") else QColor("#ffffff"))
+                painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, self._badge_text)
+                x_cursor = pill.right() + 10.0
+
+            if self._caption_text:
+                cap_font = QFont(painter.font())
+                cap_font.setPointSize(9)
+                cap_font.setBold(False)
+                painter.setFont(cap_font)
+                painter.setPen(QColor(248, 250, 252, 235))
+                cap_rect = QRectF(x_cursor, y_center - 11.0, rect.right() - x_cursor - 12.0, 22.0)
+                elided = painter.fontMetrics().elidedText(
+                    self._caption_text,
+                    Qt.TextElideMode.ElideRight,
+                    int(cap_rect.width()),
+                )
+                painter.drawText(
+                    cap_rect,
+                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                    elided,
+                )
+
+        painter.setClipping(False)
+        painter.setPen(QPen(QColor(128, 128, 128, 80), 1.0))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(rect, 12.0, 12.0)
+        painter.end()
+
+
+class TimelineSliceButton(QPushButton):
+    """Compact clickable thumbnail tile representing one time slice in the 24h schedule."""
+
+    slice_selected = pyqtSignal(int)
+
+    def __init__(self, index: int, entry: dict[str, Any], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.index = index
+        self.entry = entry
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedSize(108, 96)
+
+        segment = str(entry.get("segment", "day"))
+        seg_label, seg_color = SEGMENT_META.get(segment, (segment, "#64748b"))
+        start_hhmm = format_iso_hhmm(entry.get("start"))
+        end_hhmm = format_iso_hhmm(entry.get("end"))
+        is_current = bool(entry.get("is_current", False))
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(5, 5, 5, 5)
+        layout.setSpacing(3)
+
+        thumb_label = QLabel()
+        thumb_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        thumb_label.setFixedSize(96, 54)
+        img_path = Path(entry["image_path"]) if entry.get("image_path") else None
+        pm = _load_cropped_pixmap(img_path, 96, 54)
+        if pm is not None:
+            thumb_label.setPixmap(pm)
+        else:
+            thumb_label.setText(f"#{entry.get('image_id', '?')}")
+        layout.addWidget(thumb_label)
+
+        time_label = QLabel(f"{start_hhmm}–{end_hhmm}")
+        time_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        font = time_label.font()
+        font.setPointSize(8)
+        font.setBold(is_current)
+        time_label.setFont(font)
+        layout.addWidget(time_label)
+
+        tag_text = f"● {seg_label}" if is_current else seg_label
+        seg_lbl = QLabel(tag_text)
+        seg_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        seg_lbl.setStyleSheet(f"color: {seg_color}; font-size: 10px; font-weight: 600;")
+        layout.addWidget(seg_lbl)
+
+        border_color = seg_color if is_current else "rgba(128,128,128,0.35)"
+        self.setStyleSheet(
+            f"""
+            TimelineSliceButton {{
+                border: 1.5px solid {border_color};
+                border-radius: 8px;
+                padding: 0px;
+                background: palette(base);
+            }}
+            TimelineSliceButton:hover {{
+                border-color: {seg_color};
+            }}
+            TimelineSliceButton:checked {{
+                border: 2px solid {seg_color};
+                background: palette(alternate-base);
+            }}
+            """
+        )
+        self.setToolTip(
+            f"{seg_label} | {start_hhmm} ~ {end_hhmm}\n{entry.get('image_filename', '')}"
+        )
+        self.clicked.connect(lambda: self.slice_selected.emit(self.index))
+
+
+class TimelineStripWidget(QFrame):
+    """Horizontally scrollable 24-hour wallpaper transition filmstrip."""
+
+    slice_selected = pyqtSignal(int)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._buttons: list[TimelineSliceButton] = []
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(4)
+
+        self._scroll = QScrollArea()
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.setFixedHeight(114)
+
+        self._container = QWidget()
+        self._row = QHBoxLayout(self._container)
+        self._row.setContentsMargins(2, 2, 2, 2)
+        self._row.setSpacing(6)
+        self._row.addStretch(1)
+
+        self._scroll.setWidget(self._container)
+        outer.addWidget(self._scroll)
+
+    def set_timeline(self, entries: list[dict[str, Any]]) -> int:
+        for btn in self._buttons:
+            btn.setParent(None)
+            btn.deleteLater()
+        self._buttons.clear()
+
+        while self._row.count():
+            item = self._row.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+        current_index = 0
+        for idx, entry in enumerate(entries):
+            btn = TimelineSliceButton(idx, entry, self._container)
+            btn.slice_selected.connect(self._on_clicked)
+            self._row.addWidget(btn)
+            self._buttons.append(btn)
+            if entry.get("is_current"):
+                current_index = idx
+        self._row.addStretch(1)
+
+        if self._buttons:
+            self.select_index(current_index, emit=False)
+        return current_index
+
+    def select_index(self, index: int, emit: bool = False) -> None:
+        if not (0 <= index < len(self._buttons)):
+            return
+        for idx, btn in enumerate(self._buttons):
+            btn.setChecked(idx == index)
+        self._scroll.ensureWidgetVisible(self._buttons[index], 30, 0)
+        if emit:
+            self.slice_selected.emit(index)
+
+    def _on_clicked(self, index: int) -> None:
+        self.select_index(index, emit=True)
+
+
+class ThemeListItemWidget(QWidget):
+    """Rich list item card showing a diagonal day/night split thumbnail and metadata."""
+
+    def __init__(self, entry: Any, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.entry = entry
+
+        root = QHBoxLayout(self)
+        root.setContentsMargins(8, 6, 8, 6)
+        root.setSpacing(10)
+
+        self._thumb = QLabel()
+        self._thumb.setFixedSize(96, 54)
+        self._thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self._thumb)
+
+        text_col = QVBoxLayout()
+        text_col.setContentsMargins(0, 0, 0, 0)
+        text_col.setSpacing(3)
+
+        top_row = QHBoxLayout()
+        top_row.setContentsMargins(0, 0, 0, 0)
+        top_row.setSpacing(6)
+
+        self._name_label = QLabel()
+        name_font = self._name_label.font()
+        name_font.setBold(True)
+        name_font.setPointSize(10)
+        self._name_label.setFont(name_font)
+        self._name_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        top_row.addWidget(self._name_label, 1)
+
+        self._badge_label = QLabel()
+        self._badge_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        top_row.addWidget(self._badge_label)
+        text_col.addLayout(top_row)
+
+        self._meta_label = QLabel()
+        self._meta_label.setStyleSheet("font-size: 11px; color: palette(placeholder-text);")
+        self._meta_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        text_col.addWidget(self._meta_label)
+
+        self._sub_label = QLabel()
+        self._sub_label.setStyleSheet("font-size: 10px; color: palette(placeholder-text);")
+        self._sub_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        text_col.addWidget(self._sub_label)
+
+        root.addLayout(text_col, 1)
+        self.update_entry(entry)
+
+    def update_entry(self, entry: Any) -> None:
+        self.entry = entry
+        pm = create_split_pixmap(
+            entry.day_highlight_path,
+            entry.night_highlight_path,
+            width=96,
+            height=54,
+            radius=7.0,
+        )
+        self._thumb.setPixmap(pm)
+        self._name_label.setText(entry.name)
+
+        if entry.error:
+            self._badge_label.setText("异常")
+            self._badge_label.setStyleSheet(
+                "background: #ef4444; color: #ffffff; border-radius: 8px; "
+                "padding: 1px 7px; font-size: 10px; font-weight: 600;"
+            )
+            self._badge_label.setVisible(True)
+            self._meta_label.setText("无法解析主题")
+            self._sub_label.setText(entry.error[:60])
+        else:
+            if entry.is_active:
+                self._badge_label.setText("当前")
+                self._badge_label.setStyleSheet(
+                    "background: #0284c7; color: #ffffff; border-radius: 8px; "
+                    "padding: 1px 7px; font-size: 10px; font-weight: 600;"
+                )
+                self._badge_label.setVisible(True)
+            elif not entry.in_library:
+                self._badge_label.setText("外部")
+                self._badge_label.setStyleSheet(
+                    "background: rgba(148,163,184,0.35); border-radius: 8px; "
+                    "padding: 1px 7px; font-size: 10px; font-weight: 600;"
+                )
+                self._badge_label.setVisible(True)
+            else:
+                self._badge_label.setVisible(False)
+
+            if entry.info_payload is not None:
+                seg_text = "四段式（日出/白/日落/夜）" if entry.four_segments else "两段式（白天/夜晚）"
+                self._meta_label.setText(seg_text)
+                self._sub_label.setText(entry.credits or entry.path.name)
+            else:
+                self._meta_label.setText("点击加载预览…")
+                self._sub_label.setText(entry.path.name)
+
+
+class SolarSummaryBar(QFrame):
+    """Compact pill bar showing key solar timestamps for the selected date."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setStyleSheet(
+            """
+            SolarSummaryBar {
+                border: 1px solid rgba(128, 128, 128, 0.25);
+                border-radius: 8px;
+                background: palette(base);
+            }
+            """
+        )
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(10, 6, 10, 6)
+        layout.setSpacing(8)
+
+        self._items: dict[str, QLabel] = {}
+        fields = [
+            ("dawn", "黎明", "#f59e0b"),
+            ("sunrise", "日出", "#fb923c"),
+            ("golden_hour_end", "晨金", "#38bdf8"),
+            ("solar_noon", "正午", "#0ea5e9"),
+            ("golden_hour", "暮金", "#fb7185"),
+            ("sunset", "日落", "#f43f5e"),
+            ("dusk", "黄昏", "#6366f1"),
+        ]
+        for key, title, color in fields:
+            cell = QVBoxLayout()
+            cell.setContentsMargins(2, 0, 2, 0)
+            cell.setSpacing(1)
+            t_lbl = QLabel(title)
+            t_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            t_lbl.setStyleSheet(f"color: {color}; font-size: 10px; font-weight: 600;")
+            v_lbl = QLabel("--:--")
+            v_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            v_lbl.setStyleSheet("font-size: 12px; font-weight: 600;")
+            cell.addWidget(t_lbl)
+            cell.addWidget(v_lbl)
+            layout.addLayout(cell, 1)
+            self._items[key] = v_lbl
+
+        self._polar_banner = QLabel()
+        self._polar_banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._polar_banner.setStyleSheet("font-weight: 600; color: #38bdf8;")
+        self._polar_banner.setVisible(False)
+        layout.addWidget(self._polar_banner)
+
+    def update_solar(self, solar: dict[str, Any] | None) -> None:
+        if not solar:
+            self._polar_banner.setVisible(False)
+            for lbl in self._items.values():
+                lbl.setText("--:--")
+                lbl.setVisible(True)
+            return
+
+        polar = str(solar.get("polar_state", "normal"))
+        if polar == "polar_day":
+            self._polar_banner.setText("极昼（全天使用白天序列）")
+            self._polar_banner.setVisible(True)
+        elif polar == "polar_night":
+            self._polar_banner.setText("极夜（全天使用夜晚序列）")
+            self._polar_banner.setVisible(True)
+        else:
+            self._polar_banner.setVisible(False)
+
+        for key, lbl in self._items.items():
+            lbl.setText(format_iso_hhmm(solar.get(key)))
