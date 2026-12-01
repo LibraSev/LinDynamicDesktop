@@ -22,6 +22,6 @@
     <circle cx="47.5" cy="38.5" r="6.8" fill="url(#ddw-night)"/>
   </g>
 
-  <rect x="4" y="4" width="56" height="56" rx="14" ry="14"
-        fill="none" stroke="#ffffff" stroke-opacity="0.24" stroke-width="1.5"/>
+  <rect x="4.5" y="4.5" width="55" height="55" rx="13.5" ry="13.5"
+        fill="none" stroke="#94a3b8" stroke-opacity="0.22" stroke-width="1"/>
 </svg>

@@ -33,7 +33,19 @@ from .backend import (
     WorkerTask,
     is_login_sync_initialized,
 )
+from . import theme
 from .i18n import tr
+
+THEME_OPTIONS: list[tuple[str, str]] = [
+    ("", "gui.settings.theme.follow_system"),
+    ("dark", "gui.settings.theme.dark"),
+    ("light", "gui.settings.theme.light"),
+]
+LANGUAGE_OPTIONS: list[tuple[str, str]] = [
+    ("", "gui.settings.language.follow_system"),
+    ("en", "gui.settings.language.en"),
+    ("zh-CN", "gui.settings.language.zh_cn"),
+]
 
 
 class SettingsDialog(QDialog):
@@ -51,6 +63,7 @@ class SettingsDialog(QDialog):
 
         layout = QVBoxLayout(self)
         tabs = QTabWidget()
+        tabs.addTab(self._build_appearance_tab(), tr("gui.settings.tab.appearance"))
         tabs.addTab(self._build_schedule_tab(), tr("gui.settings.tab.schedule"))
         tabs.addTab(self._build_wallpaper_tab(), tr("gui.settings.tab.wallpaper"))
         tabs.addTab(self._build_service_tab(), tr("gui.settings.tab.service"))
@@ -68,6 +81,38 @@ class SettingsDialog(QDialog):
         self._load_values()
 
     # ---- 构建 ----
+
+    def _build_appearance_tab(self) -> QWidget:
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        box = QGroupBox(tr("gui.settings.group.appearance"))
+        form = QFormLayout(box)
+
+        self._theme_combo = QComboBox()
+        for value, label_key in THEME_OPTIONS:
+            self._theme_combo.addItem(tr(label_key), value)
+        form.addRow(tr("gui.settings.theme.label"), self._theme_combo)
+        theme_hint = QLabel(tr("gui.settings.theme.hint"))
+        theme_hint.setWordWrap(True)
+        theme_hint.setStyleSheet(
+            f"color: {theme.colors()['placeholder']}; font-size: 11px;"
+        )
+        form.addRow("", theme_hint)
+
+        self._lang_combo = QComboBox()
+        for value, label_key in LANGUAGE_OPTIONS:
+            self._lang_combo.addItem(tr(label_key), value)
+        form.addRow(tr("gui.settings.language.label"), self._lang_combo)
+        lang_hint = QLabel(tr("gui.settings.language.hint"))
+        lang_hint.setWordWrap(True)
+        lang_hint.setStyleSheet(
+            f"color: {theme.colors()['placeholder']}; font-size: 11px;"
+        )
+        form.addRow("", lang_hint)
+
+        outer.addWidget(box)
+        outer.addStretch(1)
+        return page
 
     def _build_schedule_tab(self) -> QWidget:
         page = QWidget()
@@ -249,6 +294,11 @@ class SettingsDialog(QDialog):
         self._update_login_status()
         self._sync_mode_widgets()
 
+        index = self._theme_combo.findData(cfg.theme or "")
+        self._theme_combo.setCurrentIndex(index if index >= 0 else 0)
+        index = self._lang_combo.findData(cfg.language or "")
+        self._lang_combo.setCurrentIndex(index if index >= 0 else 0)
+
     def _sync_mode_widgets(self) -> None:
         solar = self._solar_radio.isChecked()
         self._location_box.setEnabled(solar)
@@ -265,10 +315,14 @@ class SettingsDialog(QDialog):
         ready = is_login_sync_initialized(path)
         if ready:
             self._login_status.setText(tr("gui.settings.login_ready"))
-            self._login_status.setStyleSheet("color: #16a34a; font-weight: 600;")
+            self._login_status.setStyleSheet(
+                f"color: {theme.colors()['status_ok']}; font-weight: 600;"
+            )
         else:
             self._login_status.setText(tr("gui.settings.login_pending"))
-            self._login_status.setStyleSheet("color: #d97706; font-weight: 600;")
+            self._login_status.setStyleSheet(
+                f"color: {theme.colors()['status_warn']}; font-weight: 600;"
+            )
 
     def _refresh_service_status(self) -> None:
         status = backend.query_service_status()
@@ -348,6 +402,7 @@ class SettingsDialog(QDialog):
             return
 
         command_text = self._command_edit.text().strip()
+        old_language = self._cfg.language
         cfg = backend.DdwConfig(
             theme_path=self._cfg.theme_path,
             mode=mode,
@@ -363,6 +418,8 @@ class SettingsDialog(QDialog):
             sync_login_screen=self._sync_login_check.isChecked(),
             login_wallpaper_path=self._login_path_edit.text().strip()
             or backend.DEFAULT_LOGIN_WALLPAPER_PATH,
+            language=self._lang_combo.currentData() or "",
+            theme=self._theme_combo.currentData() or "",
         )
 
         try:
@@ -381,12 +438,20 @@ class SettingsDialog(QDialog):
 
         def done(_result: object) -> None:
             self._cfg = cfg
+            theme.apply(cfg.theme)  # 主题立即生效
+            self._update_login_status()
             self.config_saved.emit()
             QMessageBox.information(
                 self,
                 tr("gui.settings.saved_title"),
                 tr("gui.settings.saved_body", path=path),
             )
+            if cfg.language != old_language:
+                QMessageBox.information(
+                    self,
+                    tr("gui.settings.language.restart_title"),
+                    tr("gui.settings.language.restart_needed"),
+                )
             self.accept()
 
         self._run(notify_daemon, done)

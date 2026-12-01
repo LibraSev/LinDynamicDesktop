@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from PyQt6.QtCore import QSettings, Qt, QTimer, pyqtSignal, pyqtSlot
-from PyQt6.QtGui import QAction, QKeySequence
+from PyQt6.QtGui import QAction, QKeySequence, QPalette
 from PyQt6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import backend, imagecache, themeindex
+from . import backend, imagecache, theme, themeindex
 from .backend import DdwCli, ThemeEntry, WorkerTask
 from .dialogs import ImportThemeDialog, LoginSetupDialog
 from .i18n import locale as i18n_locale
@@ -103,6 +103,8 @@ class MainWindow(QMainWindow):
             self._tray = None
             self._status_note.setText(tr("gui.status.no_tray"))
 
+        theme.changed.connect(self._on_theme_changed)
+
         self._tick_timer = QTimer(self)
         self._tick_timer.setInterval(1000)
         self._tick_timer.timeout.connect(self._tick)
@@ -116,6 +118,28 @@ class MainWindow(QMainWindow):
         self._reload_themes()
         self._refresh_active_async()
         self._refresh_service_status_async()
+
+    # ------------------------------------------------------------------
+    # 主题
+    # ------------------------------------------------------------------
+
+    def _on_theme_changed(self, _value: str) -> None:
+        colors = theme.colors()
+        self.setWindowIcon(create_app_icon())
+        if self._tray is not None:
+            self._tray.rebuild_icons()
+        for button in self._timeline._buttons:
+            button.refresh_theme()
+        self._solar_bar.refresh_theme()
+        for widget in self._item_widgets.values():
+            widget.refresh_theme()
+        self._paused_label.setStyleSheet(
+            f"color: {colors['paused']}; font-weight: 600;"
+        )
+        self._status_note.setStyleSheet(
+            f"color: {colors['placeholder']}; font-size: 11px;"
+        )
+        self._preview.update()
 
     # ------------------------------------------------------------------
     # 界面
@@ -132,14 +156,18 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(splitter)
 
         self._status_note = QLabel("")
-        self._status_note.setStyleSheet("color: palette(placeholder-text); font-size: 11px;")
+        self._status_note.setStyleSheet(
+            f"color: {theme.colors()['placeholder']}; font-size: 11px;"
+        )
         self.statusBar().addWidget(self._status_note, 1)
 
         self._daemon_label = QLabel(tr("gui.status.daemon_checking"))
         self._service_label = QLabel("")
         self._countdown_label = QLabel("")
         self._paused_label = QLabel("")
-        self._paused_label.setStyleSheet("color: #d97706; font-weight: 600;")
+        self._paused_label.setStyleSheet(
+            f"color: {theme.colors()['paused']}; font-weight: 600;"
+        )
         for widget in (
             self._countdown_label,
             self._paused_label,
@@ -208,7 +236,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(info_row)
 
         hint = QLabel(tr("gui.hint.timeline_preview"))
-        hint.setStyleSheet("color: palette(placeholder-text); font-size: 11px;")
+        hint.setStyleSheet(f"color: {theme.colors()['placeholder']}; font-size: 11px;")
         layout.addWidget(hint)
 
         self._timeline = TimelineStripWidget()
@@ -980,7 +1008,10 @@ class MainWindow(QMainWindow):
         print(
             f"SELFTEST {status} preview={1 if pixmap is not None else 0} "
             f"timeline={slices} tray={tray_available} "
-            f"icon_sizes={icon_sizes} stall_ms={stall:.0f} i18n={i18n_locale()}"
+            f"icon_sizes={icon_sizes} stall_ms={stall:.0f} i18n={i18n_locale()} "
+            f"theme={theme.current() or 'auto'} dark={1 if theme.current_is_dark() else 0} "
+            f"palette_window={QApplication.palette().color(QPalette.ColorRole.Window).name()} "
+            f"style={QApplication.instance().style().metaObject().className()}"
         )
         if stall > 800:
             print(f"SELFTEST WARN main-thread stall {stall:.0f} ms exceeds 800 ms")

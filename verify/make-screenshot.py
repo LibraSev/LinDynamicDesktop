@@ -66,6 +66,8 @@ def main() -> int:
 
     # 截图里不需要"未检测到系统托盘"这类运行环境提示（offscreen 下必然出现）。
     window._status_note.setText("")
+    # offscreen 无用户会话总线，服务状态会显示 D-Bus 连接失败；清空它避免截图里混入噪声。
+    window._service_label.setText("")
 
     # 主题可能已在主题库里（那就不是第一行），按路径精确选中。
     target = args.theme.resolve()
@@ -117,6 +119,7 @@ def main() -> int:
 
     def capture() -> None:
         output.parent.mkdir(parents=True, exist_ok=True)
+        window._service_label.setText("")
         pixmap = window.grab()
         if pixmap.isNull():
             print("FAILED: grab() 返回空 pixmap")

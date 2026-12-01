@@ -23,7 +23,7 @@ CLI and daemon are written in Rust, the GUI in PyQt6. The solar position is comp
 locally, so everything works **offline**. Target environment: Arch Linux + KDE Plasma 6
 (Wayland or X11).
 
-![Screenshot](docs/screenshot.png)
+![Screenshot](docs/screenshot-en.png)
 
 ## Features
 
@@ -263,6 +263,8 @@ DDW_LANG=zh-CN
 
 Notes:
 
+- The **Appearance** page in Settings configures both theme (follow system / dark / light,
+  applied immediately) and interface language (changing the language needs a restart).
 - The language is read once per process; changing it requires restarting `ddw-gui`.
 - Messages and log lines (the `Error:` texts, `[ddw]` daemon logs, the systemd unit
   description and the generated login-setup script) intentionally stay in English so that
@@ -278,14 +280,17 @@ Notes:
 ```bash
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test                       # 19 unit tests
+cargo test                       # 28 unit tests
 /usr/bin/python3 -m compileall -q gui
 
 ./verify/isolated-cli-smoke.sh   # CLI in an isolated environment (zero writes to the real system)
 ./verify/gui-offscreen-smoke.sh  # GUI self-test and single-instance check under offscreen
 ./verify/check-desktop-integration.sh   # icon/launcher integration (must run in a real graphical session)
 ./verify/check-i18n.sh           # translations: key parity, placeholders, unused keys
-./verify/make-screenshot.py ...  # regenerate docs/screenshot.png
+./verify/check-i18n.sh           # translations: key parity, placeholders, unused keys
+./verify/check-theme-colors.sh   # no hard-coded colors in stylesheets
+./verify/make-screenshot.py <theme> docs/screenshot.png --lang zh-CN
+./verify/make-screenshot.py <theme> docs/screenshot-en.png --lang en
 ```
 
 > **Test isolation is mandatory**: the `verify/*.sh` scripts redirect

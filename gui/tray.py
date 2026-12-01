@@ -46,6 +46,13 @@ class TrayController(QObject):
     def is_available(self) -> bool:
         return self._available
 
+    def rebuild_icons(self) -> None:
+        """主题变化后重绘图标（边框色随深浅主题变化）。"""
+        self._icons = self._build_icons()
+        if self._tray is not None:
+            paused = self._pause_action is not None and self._pause_action.isChecked()
+            self._tray.setIcon(self._icons["paused" if paused else "default"])
+
     def _build_icons(self) -> dict[str, QIcon]:
         # tray=True：托盘只用到 16–48，没必要为每个变体渲染 9 个尺寸
         icons = {"default": create_app_icon(tray=True)}

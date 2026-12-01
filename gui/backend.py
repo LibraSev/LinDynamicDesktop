@@ -75,6 +75,8 @@ class DdwConfig:
     sync_lock_screen: bool = True
     sync_login_screen: bool = True
     login_wallpaper_path: str = DEFAULT_LOGIN_WALLPAPER_PATH
+    language: str = ""
+    theme: str = ""
 
 
 @dataclass
@@ -230,8 +232,11 @@ def load_config(path: Path | None = None) -> DdwConfig:
     if not target.is_file():
         return DdwConfig()
 
-    with target.open("rb") as fh:
-        raw = tomllib.load(fh)
+    try:
+        with target.open("rb") as fh:
+            raw = tomllib.load(fh)
+    except (OSError, ValueError, TypeError):
+        return DdwConfig()
 
     location = raw.get("location") or {}
     schedule = raw.get("schedule") or {}
@@ -240,6 +245,13 @@ def load_config(path: Path | None = None) -> DdwConfig:
     mode = str(raw.get("mode", "solar")).lower()
     if mode not in ("solar", "schedule"):
         mode = "solar"
+
+    language = str(raw.get("language", "") or "").strip()
+    if language not in ("", "en", "zh-CN"):
+        language = ""
+    theme = str(raw.get("theme", "") or "").strip()
+    if theme not in ("", "dark", "light"):
+        theme = ""
 
     fill_mode = wallpaper.get("fill_mode")
     if isinstance(fill_mode, str) and not fill_mode.strip():
@@ -267,6 +279,8 @@ def load_config(path: Path | None = None) -> DdwConfig:
         login_wallpaper_path=str(
             wallpaper.get("login_wallpaper_path", DEFAULT_LOGIN_WALLPAPER_PATH)
         ),
+        language=language,
+        theme=theme,
     )
 
 
@@ -285,6 +299,10 @@ def serialize_config(cfg: DdwConfig) -> str:
     lines.append(f"mode = {_toml_str(cfg.mode)}")
     if cfg.paused:
         lines.append("paused = true")
+    if cfg.language:
+        lines.append(f"language = {_toml_str(cfg.language)}")
+    if cfg.theme:
+        lines.append(f"theme = {_toml_str(cfg.theme)}")
     lines.append("")
 
     lines.append("[location]")

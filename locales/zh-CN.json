@@ -263,6 +263,20 @@
     "gui.status.systemctl_done": "已执行 systemctl --user ${action} ${unit}",
     "gui.log.empty": "暂无 ddw.service 日志记录。",
     "gui.log.journalctl_failed": "无法调用 journalctl: ${error}",
-    "gui.login.script_notice": "下方脚本由 ddw 生成，注释目前为中文，请整段复制执行。"
+    "gui.login.script_notice": "下方脚本由 ddw 生成，注释目前为中文，请整段复制执行。",
+    "gui.settings.tab.appearance": "外观",
+    "gui.settings.group.appearance": "外观与语言",
+    "gui.settings.theme.label": "主题",
+    "gui.settings.theme.follow_system": "跟随系统",
+    "gui.settings.theme.dark": "深色",
+    "gui.settings.theme.light": "浅色",
+    "gui.settings.theme.hint": "立即生效；菜单、时间线与托盘颜色随主题切换。",
+    "gui.settings.language.label": "界面语言",
+    "gui.settings.language.follow_system": "跟随系统",
+    "gui.settings.language.en": "英语",
+    "gui.settings.language.zh_cn": "简体中文",
+    "gui.settings.language.hint": "重启 ddw-gui 后生效；CLI 子进程随之统一。",
+    "gui.settings.language.restart_title": "语言已更改",
+    "gui.settings.language.restart_needed": "重启 ddw-gui 后所有文案才会切换为新语言。"
   }
 }

@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import imagecache
+from . import imagecache, theme
 from .i18n import tr
 
 SEGMENT_COLORS: dict[str, str] = {
@@ -136,18 +136,14 @@ def _render_icon(size: int, segment: str | None, dimmed: bool) -> QPixmap:
     painter.setBrush(QColor("#e0e7ff"))
     painter.drawPath(moon_outer.subtracted(moon_cut))
 
-    # Subtle border
-    painter.setClipping(False)
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.setPen(QPen(QColor(255, 255, 255, 60), max(1.0, px(1.5))))
-    painter.drawRoundedRect(rect, radius, radius)
-
-    # 时段色环：托盘图标上用一小块颜色告诉用户当前处于哪一段
-    if segment and segment in SEGMENT_COLORS and size >= _SEGMENT_MIN_SIZE:
-        hex_color = SEGMENT_COLORS[segment]
-        painter.setPen(QPen(QColor(15, 23, 42, 200), max(1.0, px(2.0))))
-        painter.setBrush(QColor(hex_color))
-        painter.drawEllipse(QPointF(px(51), px(51)), px(7.0), px(7.0))
+    # 时段色环：限制在圆角内、避开边框；暂停态不画
+    if segment and segment in SEGMENT_COLORS and size >= _SEGMENT_MIN_SIZE and not dimmed:
+        ring_w = max(0.5, px(1.5))
+        painter.setClipPath(clip)
+        painter.setBrush(QColor(theme.colors()[f"segment_{segment}"]))
+        painter.setPen(QPen(QColor(15, 23, 42, 180), ring_w))
+        painter.drawEllipse(QPointF(px(49.5), px(49.5)), px(6.5), px(6.5))
+        painter.setClipping(False)
 
     # 暂停态：整体压暗 + 一道斜杠
     if dimmed:
@@ -163,6 +159,19 @@ def _render_icon(size: int, segment: str | None, dimmed: bool) -> QPixmap:
             )
         )
         painter.drawLine(QPointF(px(18), px(46)), QPointF(px(46), px(18)))
+
+    # 边框最后画：半像素内缩 + 发丝线宽，避免小尺寸过粗与抗锯齿亮边
+    line_w = max(0.5, px(1.0))
+    border_rect = QRectF(
+        rect.left() + line_w / 2,
+        rect.top() + line_w / 2,
+        rect.width() - line_w,
+        rect.height() - line_w,
+    )
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(QPen(QColor(*theme.icon_border_rgba()), line_w))
+    border_radius = max(1.0, radius - line_w / 2)
+    painter.drawRoundedRect(border_rect, border_radius, border_radius)
 
     painter.end()
     return pixmap
@@ -260,12 +269,12 @@ def create_split_pixmap_from(
     painter.restore()
 
     # Crisp divider line
-    painter.setPen(QPen(QColor(255, 255, 255, 160), 1.4))
+    painter.setPen(QPen(theme.qcolor("thumb_divider"), 1.4))
     painter.drawLine(QPointF(width * 0.58, 0), QPointF(width * 0.42, height))
 
     # Subtle outer border
     painter.setClipping(False)
-    painter.setPen(QPen(QColor(128, 128, 128, 90), 1.0))
+    painter.setPen(QPen(theme.qcolor("thumb_border"), 1.0))
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.drawRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), radius, radius)
 
@@ -404,7 +413,7 @@ class WallpaperPreviewCanvas(QWidget):
                 )
 
         painter.setClipping(False)
-        painter.setPen(QPen(QColor(128, 128, 128, 80), 1.0))
+        painter.setPen(QPen(theme.qcolor("preview_border"), 1.0))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRoundedRect(rect, 12.0, 12.0)
         painter.end()
@@ -430,10 +439,12 @@ class TimelineSliceButton(QPushButton):
         self.setFixedSize(108, 96)
 
         segment = str(entry.get("segment", "day"))
-        seg_label, seg_color = segment_label(segment), segment_color(segment)
+        seg_label = segment_label(segment)
+        self._segment = segment
+        self._is_current = bool(entry.get("is_current", False))
         start_hhmm = format_iso_hhmm(entry.get("start"))
         end_hhmm = format_iso_hhmm(entry.get("end"))
-        is_current = bool(entry.get("is_current", False))
+        is_current = self._is_current
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(5, 5, 5, 5)
@@ -456,12 +467,23 @@ class TimelineSliceButton(QPushButton):
         layout.addWidget(time_label)
 
         tag_text = f"● {seg_label}" if is_current else seg_label
-        seg_lbl = QLabel(tag_text)
-        seg_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        seg_lbl.setStyleSheet(f"color: {seg_color}; font-size: 10px; font-weight: 600;")
-        layout.addWidget(seg_lbl)
+        self._seg_label = QLabel(tag_text)
+        self._seg_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self._seg_label)
 
-        border_color = seg_color if is_current else "rgba(128,128,128,0.35)"
+        self.refresh_theme()
+        self.setToolTip(
+            f"{seg_label} | {start_hhmm} ~ {end_hhmm}\n{entry.get('image_filename', '')}"
+        )
+        self.clicked.connect(lambda: self.slice_selected.emit(self.index))
+
+    def refresh_theme(self) -> None:
+        c = theme.colors()
+        seg_color = c.get(f"segment_{self._segment}", c["text"])
+        self._seg_label.setStyleSheet(
+            f"color: {seg_color}; font-size: 10px; font-weight: 600;"
+        )
+        border_color = seg_color if self._is_current else c["border"]
         self.setStyleSheet(
             f"""
             TimelineSliceButton {{
@@ -470,19 +492,13 @@ class TimelineSliceButton(QPushButton):
                 padding: 0px;
                 background: palette(base);
             }}
-            TimelineSliceButton:hover {{
-                border-color: {seg_color};
-            }}
+            TimelineSliceButton:hover {{ border-color: {seg_color}; }}
             TimelineSliceButton:checked {{
                 border: 2px solid {seg_color};
                 background: palette(alternate-base);
             }}
             """
         )
-        self.setToolTip(
-            f"{seg_label} | {start_hhmm} ~ {end_hhmm}\n{entry.get('image_filename', '')}"
-        )
-        self.clicked.connect(lambda: self.slice_selected.emit(self.index))
 
     def set_thumbnail(self, pixmap: QPixmap) -> None:
         self._thumb_label.setText("")
@@ -654,11 +670,12 @@ class ThemeListItemWidget(QWidget):
         )
         self._name_label.setText(entry.display_name or entry.name)
 
+        c = theme.colors()
         if entry.error:
             self._badge_label.setText(tr("gui.badge.error"))
             self._badge_label.setStyleSheet(
-                "background: #ef4444; color: #ffffff; border-radius: 8px; "
-                "padding: 1px 7px; font-size: 10px; font-weight: 600;"
+                f"background: {c['badge_error_bg']}; color: {c['badge_error_fg']}; "
+                "border-radius: 8px; padding: 1px 7px; font-size: 10px; font-weight: 600;"
             )
             self._badge_label.setVisible(True)
             self._meta_label.setText(tr("gui.meta.unparsable"))
@@ -667,15 +684,15 @@ class ThemeListItemWidget(QWidget):
             if entry.is_active:
                 self._badge_label.setText(tr("gui.badge.current"))
                 self._badge_label.setStyleSheet(
-                    "background: #0284c7; color: #ffffff; border-radius: 8px; "
-                    "padding: 1px 7px; font-size: 10px; font-weight: 600;"
+                    f"background: {c['badge_current_bg']}; color: {c['badge_current_fg']}; "
+                    "border-radius: 8px; padding: 1px 7px; font-size: 10px; font-weight: 600;"
                 )
                 self._badge_label.setVisible(True)
             elif not entry.in_library:
                 self._badge_label.setText(tr("gui.badge.external"))
                 self._badge_label.setStyleSheet(
-                    "background: rgba(148,163,184,0.35); border-radius: 8px; "
-                    "padding: 1px 7px; font-size: 10px; font-weight: 600;"
+                    f"background: {c['badge_external_bg']}; color: {c['badge_external_fg']}; "
+                    "border-radius: 8px; padding: 1px 7px; font-size: 10px; font-weight: 600;"
                 )
                 self._badge_label.setVisible(True)
             else:
@@ -693,6 +710,9 @@ class ThemeListItemWidget(QWidget):
                 self._meta_label.setText(tr("gui.meta.click_to_load"))
                 self._sub_label.setText(entry.path.name)
 
+    def refresh_theme(self) -> None:
+        self.update_entry(self.entry)
+
 
 class SolarSummaryBar(QFrame):
     """Compact pill bar showing key solar timestamps for the selected date."""
@@ -700,36 +720,27 @@ class SolarSummaryBar(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setFrameShape(QFrame.Shape.StyledPanel)
-        self.setStyleSheet(
-            """
-            SolarSummaryBar {
-                border: 1px solid rgba(128, 128, 128, 0.25);
-                border-radius: 8px;
-                background: palette(base);
-            }
-            """
-        )
         layout = QHBoxLayout(self)
         layout.setContentsMargins(10, 6, 10, 6)
         layout.setSpacing(8)
 
         self._items: dict[str, QLabel] = {}
+        self._field_labels: dict[str, QLabel] = {}
         fields = [
-            ("dawn", "gui.solar.dawn", "#f59e0b"),
-            ("sunrise", "gui.solar.sunrise", "#fb923c"),
-            ("golden_hour_end", "gui.solar.golden_hour_end", "#38bdf8"),
-            ("solar_noon", "gui.solar.solar_noon", "#0ea5e9"),
-            ("golden_hour", "gui.solar.golden_hour", "#fb7185"),
-            ("sunset", "gui.solar.sunset", "#f43f5e"),
-            ("dusk", "gui.solar.dusk", "#6366f1"),
+            ("dawn", "gui.solar.dawn", "solar_dawn"),
+            ("sunrise", "gui.solar.sunrise", "solar_sunrise"),
+            ("golden_hour_end", "gui.solar.golden_hour_end", "solar_golden_end"),
+            ("solar_noon", "gui.solar.solar_noon", "solar_noon"),
+            ("golden_hour", "gui.solar.golden_hour", "solar_golden_hour"),
+            ("sunset", "gui.solar.sunset", "solar_sunset"),
+            ("dusk", "gui.solar.dusk", "solar_dusk"),
         ]
-        for key, title_key, color in fields:
+        for key, title_key, _color_key in fields:
             cell = QVBoxLayout()
             cell.setContentsMargins(2, 0, 2, 0)
             cell.setSpacing(1)
             t_lbl = QLabel(tr(title_key))
             t_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            t_lbl.setStyleSheet(f"color: {color}; font-size: 10px; font-weight: 600;")
             v_lbl = QLabel("--:--")
             v_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             v_lbl.setStyleSheet("font-size: 12px; font-weight: 600;")
@@ -737,12 +748,40 @@ class SolarSummaryBar(QFrame):
             cell.addWidget(v_lbl)
             layout.addLayout(cell, 1)
             self._items[key] = v_lbl
+            self._field_labels[key] = t_lbl
 
         self._polar_banner = QLabel()
         self._polar_banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._polar_banner.setStyleSheet("font-weight: 600; color: #38bdf8;")
         self._polar_banner.setVisible(False)
         layout.addWidget(self._polar_banner)
+        self.refresh_theme()
+
+    def refresh_theme(self) -> None:
+        c = theme.colors()
+        self.setStyleSheet(
+            f"""
+            SolarSummaryBar {{
+                border: 1px solid {c['border']};
+                border-radius: 8px;
+                background: palette(base);
+            }}
+            """
+        )
+        for key, color_key in (
+            ("dawn", "solar_dawn"),
+            ("sunrise", "solar_sunrise"),
+            ("golden_hour_end", "solar_golden_end"),
+            ("solar_noon", "solar_noon"),
+            ("golden_hour", "solar_golden_hour"),
+            ("sunset", "solar_sunset"),
+            ("dusk", "solar_dusk"),
+        ):
+            self._field_labels[key].setStyleSheet(
+                f"color: {c[color_key]}; font-size: 10px; font-weight: 600;"
+            )
+        self._polar_banner.setStyleSheet(
+            f"font-weight: 600; color: {c['polar_banner']};"
+        )
 
     def update_solar(self, solar: dict[str, Any] | None) -> None:
         if not solar:

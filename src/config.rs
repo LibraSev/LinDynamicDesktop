@@ -127,6 +127,12 @@ pub struct Config {
     pub schedule: CustomScheduleConfig,
     #[serde(default)]
     pub wallpaper: WallpaperConfig,
+    /// GUI 界面语言；空串表示跟随系统。Rust 只负责保存与往返，不据此切换语言。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub language: String,
+    /// GUI 外观：空串=跟随系统，`dark` / `light`。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub theme: String,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -142,6 +148,8 @@ impl Default for Config {
             location: LocationConfig::default(),
             schedule: CustomScheduleConfig::default(),
             wallpaper: WallpaperConfig::default(),
+            language: String::new(),
+            theme: String::new(),
         }
     }
 }
@@ -259,11 +267,15 @@ mod tests {
         cfg.schedule.sunrise = "06:15".to_string();
         cfg.schedule.sunset = "18:45".to_string();
         cfg.wallpaper.fill_mode = Some("preserveAspectCrop".to_string());
+        cfg.language = "zh-CN".to_string();
+        cfg.theme = "dark".to_string();
 
         cfg.save_to(&path).unwrap();
         let loaded = Config::load_from(&path).unwrap();
         assert_eq!(loaded.theme_path, cfg.theme_path);
         assert_eq!(loaded.mode, ScheduleMode::Schedule);
+        assert_eq!(loaded.language, "zh-CN");
+        assert_eq!(loaded.theme, "dark");
         assert_eq!(loaded.schedule.sunrise, "06:15");
         assert_eq!(
             loaded.wallpaper.fill_mode.as_deref(),
@@ -271,6 +283,23 @@ mod tests {
         );
         assert!(loaded.wallpaper.sync_lock_screen);
         assert!(loaded.wallpaper.sync_login_screen);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn default_language_and_theme_are_not_written() {
+        let dir = env::temp_dir().join(format!("ddw-cfg-empty-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+
+        Config::default().save_to(&path).unwrap();
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("language"), "raw={raw}");
+        assert!(!raw.contains("theme"), "raw={raw}");
+        let loaded = Config::load_from(&path).unwrap();
+        assert_eq!(loaded.language, "");
+        assert_eq!(loaded.theme, "");
 
         let _ = fs::remove_dir_all(&dir);
     }

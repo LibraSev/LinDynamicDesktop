@@ -29,6 +29,7 @@ from .backend import (
     is_valid_theme_source,
     themes_library_dir,
 )
+from . import theme
 from .i18n import tr
 
 
@@ -167,7 +168,7 @@ class LoginSetupDialog(QDialog):
         layout.setSpacing(10)
 
         initialized = is_login_sync_initialized(login_wallpaper_path)
-        status_color = "#16a34a" if initialized else "#d97706"
+        status_color = theme.colors()["status_ok" if initialized else "status_warn"]
         login_parent = Path(login_wallpaper_path).parent
         status_text = (
             tr("gui.login.status_ready", path=login_parent)

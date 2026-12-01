@@ -95,6 +95,20 @@ def init(locale: str | None = None) -> str:
     return tag
 
 
+def seed_from_config(language: str | None) -> str:
+    """GUI 启动时把配置语言写入进程环境，使 GUI 与子进程统一。
+
+    外部显式设置的 DDW_LANG 优先（测试与临时覆盖依赖此行为）；
+    配置为空表示“跟随系统”，此时不写环境变量，走系统 locale 链。
+    """
+    if os.environ.get("DDW_LANG", "").strip():
+        return init()
+    tag = normalize(language)
+    if tag:
+        os.environ["DDW_LANG"] = tag
+    return init()
+
+
 def locale() -> str:
     return init() if not _loaded else (_locale or DEFAULT_LOCALE)
 

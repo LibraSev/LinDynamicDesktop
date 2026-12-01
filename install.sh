@@ -76,7 +76,7 @@ if [[ $DO_UNINSTALL -eq 1 ]]; then
   run rm -rf "$LIB_DIR"
   run rm -f "$APP_DIR/$DESKTOP_ID"
   run rm -f "$ICON_DIR/ddw.svg"
-  for size in 16 22 24 32 48 64 128 256; do
+  for size in 16 22 24 32 48 64 96 128 256; do
     run rm -f "$ICON_ROOT/${size}x${size}/apps/ddw.png"
   done
   run rm -f "$AUTOSTART_DIR/$DESKTOP_ID"
@@ -180,7 +180,7 @@ LAUNCHER_EOF
 fi
 
 # 图标：SVG（矢量）供图标主题查找，多尺寸 PNG 供固定尺寸取用
-ICON_SIZES="16 22 24 32 48 64 128 256"
+ICON_SIZES="16 22 24 32 48 64 96 128 256"
 run install -Dm644 "$SCRIPT_DIR/assets/ddw.svg" "$ICON_PATH"
 
 if [[ $DRY_RUN -eq 1 ]]; then

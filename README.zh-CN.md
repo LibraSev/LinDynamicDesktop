@@ -232,6 +232,7 @@ DDW_LANG=zh-CN
 
 几点说明：
 
+- 设置里的「外观」页可同时配置主题（跟随系统 / 深色 / 浅色，立即生效）与界面语言。
 - 语言在进程启动时读取一次，切换后需要重启 `ddw-gui` 才生效。
 - 错误信息、`[ddw]` 守护进程日志、systemd 单元描述、生成的登录界面初始化脚本
   **保持英文**，这样日志仍可 grep、issue 也好对照。
@@ -245,14 +246,16 @@ DDW_LANG=zh-CN
 ```bash
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test                       # 19 个单测
+cargo test                       # 28 个单测
 /usr/bin/python3 -m compileall -q gui
 
 ./verify/isolated-cli-smoke.sh   # 隔离环境跑 CLI（真实系统零写入）
 ./verify/gui-offscreen-smoke.sh  # offscreen 跑 GUI 自检 + 单实例
 ./verify/check-desktop-integration.sh   # 图标/启动器集成（必须在真实图形会话里跑）
 ./verify/check-i18n.sh           # 词表校验：key 对齐、占位符、未使用项
-./verify/make-screenshot.py ...  # 重新生成 docs/screenshot.png
+./verify/check-theme-colors.sh   # 禁止 stylesheet 里硬编码颜色
+./verify/make-screenshot.py <主题> docs/screenshot.png --lang zh-CN
+./verify/make-screenshot.py <主题> docs/screenshot-en.png --lang en
 ```
 
 > **测试隔离是硬要求**：`verify/*.sh` 会把 `XDG_CONFIG_HOME`、`XDG_CACHE_HOME`、

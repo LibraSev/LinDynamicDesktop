@@ -11,10 +11,12 @@ from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
 
-from .backend import DdwCli
-from .i18n import init as i18n_init
+from .backend import DdwCli, load_config
+from .i18n import seed_from_config
 from .i18n import tr
 from .main_window import MainWindow
+from .theme import apply as apply_theme
+from .theme import connect_system_changes
 from .widgets import create_app_icon
 
 
@@ -91,7 +93,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def main(argv: list[str]) -> int:
-    i18n_init()
+    cfg = load_config()
+    seed_from_config(cfg.language)
     options = _parse_args(argv)
 
     app = QApplication([argv[0]])
@@ -99,6 +102,9 @@ def main(argv: list[str]) -> int:
     app.setApplicationDisplayName(tr("gui.app.display_name"))
     app.setOrganizationName("ddw")
     app.setDesktopFileName("ddw-gui")
+    # 主题必须在任何图标/窗口创建之前应用，否则 palette 变化不会回灌已建部件。
+    apply_theme(cfg.theme)
+    connect_system_changes()
     app.setWindowIcon(create_app_icon())
 
     instance = SingleInstance(app)
