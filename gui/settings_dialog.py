@@ -43,7 +43,7 @@ class SettingsDialog(QDialog):
         self._cli = cli
         self._pending: dict[WorkerTask, tuple] = {}
         self._workers: set[WorkerTask] = set()
-        self.setWindowTitle("DDW 设置")
+        self.setWindowTitle("LinDynamicDesktop 设置")
         self.setMinimumWidth(620)
 
         self._cfg = backend.load_config()

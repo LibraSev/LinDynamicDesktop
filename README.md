@@ -1,4 +1,8 @@
-# DDW — 动态桌面壁纸
+# LinDynamicDesktop — 动态桌面壁纸
+
+> **LinDynamicDesktop**（简称 LinDD）：把 [WinDynamicDesktop](https://github.com/t1m0thyj/WinDynamicDesktop)
+> 的主题体验带到 Linux / KDE Plasma。`Lin` 对 `Win`，主题格式与调度逻辑保持一致。
+> 命令行工具仍叫 `ddw`，配置路径与 systemd 单元沿用旧名，升级不会丢配置。
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Arch%20Linux%20%7C%20KDE%20Plasma%206-1793d1.svg)](#依赖)
@@ -49,8 +53,8 @@ sudo pacman -S rust python-pyqt6 qt6-wayland
 ## 安装
 
 ```bash
-git clone https://github.com/<你的用户名>/ddw.git
-cd ddw
+git clone https://github.com/<你的用户名>/LinDynamicDesktop.git
+cd LinDynamicDesktop
 ./install.sh                 # 构建并安装到 ~/.local
 ./install.sh --service       # 同时安装并启用 systemd 用户服务
 ./install.sh --autostart     # 同时添加登录自启项
@@ -68,7 +72,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc   # bash
 fish_add_path $HOME/.local/bin                            # fish
 ```
 
-桌面菜单里的「DDW 动态桌面」不受影响——`.desktop` 里写的是绝对路径。
+桌面菜单里的「LinDynamicDesktop 动态桌面」不受影响——`.desktop` 里写的是绝对路径。
 
 ## 快速开始
 
@@ -262,6 +266,12 @@ cargo test                       # 19 个单测
 - **[Qt](https://www.qt.io/) / [PyQt6](https://riverbankcomputing.com/software/pyqt/)**、
   **Rust 生态**（`clap`、`serde`、`chrono`、`zip`、`toml`、`anyhow`、`libc`）
   —— 工具链本身。
+- **[Gemini](https://gemini.google.com/)**（Google）—— 在架构讨论、代码审阅与
+  问题排查中提供了大量帮助。
+- **[WorkBuddy](https://www.workbuddy.cn/)** —— 本项目的开发搭档：从代码实现、
+  测试用例到文档整理，全程参与协作。
+
+> 部分代码与文档由 AI 编程助手辅助完成，所有改动均经人工审阅与测试验证。
 
 ## 许可证
 

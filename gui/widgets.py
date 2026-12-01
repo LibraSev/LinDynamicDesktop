@@ -1,4 +1,4 @@
-"""Custom WinDynamicDesktop-style PyQt6 widgets for ddw-gui."""
+"""Custom PyQt6 widgets for LinDynamicDesktop (ddw-gui)."""
 
 from __future__ import annotations
 

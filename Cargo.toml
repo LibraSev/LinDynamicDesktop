@@ -2,7 +2,7 @@
 name = "ddw"
 version = "0.1.0"
 edition = "2024"
-description = "Dynamic Desktop Wallpaper (.ddw) CLI and daemon for Arch Linux & KDE Plasma 6"
+description = "LinDynamicDesktop - dynamic desktop wallpaper (.ddw) CLI and daemon for Arch Linux & KDE Plasma 6"
 
 [dependencies]
 anyhow = "1.0"

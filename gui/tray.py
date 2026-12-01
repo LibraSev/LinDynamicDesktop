@@ -55,7 +55,7 @@ class TrayController(QObject):
 
     def _build(self) -> None:
         tray = QSystemTrayIcon(self._icons["default"], self)
-        tray.setToolTip("DDW 动态桌面")
+        tray.setToolTip("LinDynamicDesktop 动态桌面")
         menu = QMenu()
 
         self._status_action = menu.addAction("尚未配置主题")
@@ -122,7 +122,7 @@ class TrayController(QObject):
         if self._status_action is not None:
             self._status_action.setText(text)
 
-        tip = f"DDW · {theme_label}"
+        tip = f"LinDynamicDesktop · {theme_label}"
         if seg_label:
             tip += f" · 当前 {seg_label}"
         if next_time:

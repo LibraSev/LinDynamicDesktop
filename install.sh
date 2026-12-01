@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# DDW 安装 / 卸载脚本
+# LinDynamicDesktop 安装 / 卸载脚本
 #
 #   ./install.sh                    构建并把 ddw 与 ddw-gui 装到 ~/.local
 #   ./install.sh --service          额外安装并启用 systemd 用户服务
@@ -63,7 +63,7 @@ run() {
 # 卸载
 # ---------------------------------------------------------------------------
 if [[ $DO_UNINSTALL -eq 1 ]]; then
-  info "卸载 DDW（prefix=$PREFIX）"
+  info "卸载 LinDynamicDesktop（prefix=$PREFIX）"
 
   if command -v systemctl >/dev/null 2>&1; then
     run systemctl --user disable --now "$SERVICE_NAME" || warn "停用服务失败（可能未安装）"
@@ -290,7 +290,7 @@ case ":$PATH:" in
     echo "    临时生效：export PATH=\"$BIN_DIR:\$PATH\""
     echo "    bash/zsh：echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.bashrc"
     echo "    fish：    fish_add_path \$HOME/.local/bin"
-    echo "    （桌面菜单里的 DDW 图标不受影响，它用的是绝对路径）"
+    echo "    （桌面菜单里的 LinDynamicDesktop 图标不受影响，它用的是绝对路径）"
     echo
     ;;
 esac

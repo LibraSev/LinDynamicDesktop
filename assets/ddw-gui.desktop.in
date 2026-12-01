@@ -4,8 +4,8 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=DDW 动态桌面
-Name[en]=DDW Dynamic Desktop
+Name=LinDynamicDesktop 动态桌面
+Name[en]=LinDynamicDesktop Dynamic Desktop
 GenericName=Dynamic Wallpaper
 Comment=按太阳位置切换 KDE 桌面、锁屏与登录界面壁纸
 Comment[en]=Time-of-day wallpaper for KDE desktop, lock screen and login screen
@@ -14,7 +14,7 @@ Icon=@ICON_PATH@
 Terminal=false
 # 只留一个主分类（Utility）：同时写 Utility 和 Settings 会让应用在菜单里出现两次。
 Categories=Qt;KDE;Utility;
-Keywords=wallpaper;desktop;dynamic;sunrise;sunset;ddw;
+Keywords=wallpaper;desktop;dynamic;sunrise;sunset;ddw;lindynamicdesktop;
 StartupNotify=true
 X-KDE-StartupNotify=true
 X-GNOME-UsesNotifications=true

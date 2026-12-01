@@ -75,7 +75,7 @@ class SingleInstance(QObject):
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="ddw-gui",
-        description="DDW 动态桌面壁纸的图形界面",
+        description="LinDynamicDesktop 动态桌面壁纸的图形界面",
         add_help=True,
     )
     parser.add_argument("--theme", type=Path, help="启动时直接选中指定主题")
@@ -94,7 +94,7 @@ def main(argv: list[str]) -> int:
 
     app = QApplication([argv[0]])
     app.setApplicationName("ddw-gui")
-    app.setApplicationDisplayName("DDW 动态桌面")
+    app.setApplicationDisplayName("LinDynamicDesktop 动态桌面")
     app.setOrganizationName("ddw")
     app.setDesktopFileName("ddw-gui")
     app.setWindowIcon(create_app_icon())

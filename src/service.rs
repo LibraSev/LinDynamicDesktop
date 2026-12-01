@@ -128,7 +128,7 @@ fi
 # 6. (可选推荐) 安装开机前置 oneshot 服务，确保冷开机尚未登录时也是当前太阳时段画面
 sudo tee /etc/systemd/system/ddw-login.service >/dev/null <<'EOF'
 [Unit]
-Description=Refresh DDW wallpaper before Plasma Login Manager starts
+Description=Refresh LinDynamicDesktop wallpaper before Plasma Login Manager starts
 Before=plasmalogin.service
 After=local-fs.target
 

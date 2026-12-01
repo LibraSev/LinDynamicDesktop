@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# 桌面集成自检：确认启动器 / 任务栏能拿到 DDW 的图标。
+# 桌面集成自检：确认启动器 / 任务栏能拿到 LinDynamicDesktop 的图标。
 #
 # 必须在**真实图形会话**里运行。图标主题路径由 Qt 的 platform theme 注入，
 # offscreen 平台下 themeSearchPaths() 只剩 ":/icons" —— 也就是说
@@ -24,7 +24,7 @@ no() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; fail=$((fail + 1)); }
 hint() { printf '        \033[33m→\033[0m %s\n' "$1"; }
 info() { printf '  \033[36m··\033[0m %s\n' "$1"; }
 
-echo "==> DDW 桌面集成自检"
+echo "==> LinDynamicDesktop 桌面集成自检"
 if [[ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]]; then
   echo "    警告：没有检测到图形会话（WAYLAND_DISPLAY / DISPLAY 都为空）。" >&2
   echo "    Qt 图标解析检查会失败，这是环境限制，不是配置问题。" >&2

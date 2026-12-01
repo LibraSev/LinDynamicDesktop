@@ -75,7 +75,7 @@ class MainWindow(QMainWindow):
         self._self_test: dict[str, Any] | None = None
         self._stall_watch: dict[str, float] | None = None
 
-        self.setWindowTitle("DDW 动态桌面")
+        self.setWindowTitle("LinDynamicDesktop 动态桌面")
         self.setWindowIcon(create_app_icon())
         self.setMinimumSize(1024, 640)
         self.resize(1180, 780)
@@ -743,8 +743,8 @@ class MainWindow(QMainWindow):
     def _show_about(self) -> None:
         QMessageBox.about(
             self,
-            "关于 DDW",
-            "DDW 动态桌面壁纸\n\n"
+            "关于 LinDynamicDesktop",
+            "LinDynamicDesktop 动态桌面壁纸\n\n"
             "按太阳位置把一天切成日出/白天/日落/夜晚，"
             "在每个时段内按时间轮换 WinDynamicDesktop 主题包的图片，"
             "并同步到 KDE 桌面、锁屏与登录界面。",
@@ -885,7 +885,7 @@ class MainWindow(QMainWindow):
             if not already_hinted:
                 self._settings.setValue("hinted_tray", True)
                 self._tray.notify(
-                    "DDW 仍在后台运行",
+                    "LinDynamicDesktop 仍在后台运行",
                     "点击托盘图标可重新打开窗口；从托盘菜单选择「退出」可完全退出。",
                 )
             return
