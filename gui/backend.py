@@ -85,6 +85,12 @@ class ThemeEntry:
     night_highlight_path: Path | None = None
     info_payload: dict[str, Any] | None = None
     error: str | None = None
+    display_name: str | None = None
+
+    @property
+    def label(self) -> str:
+        """界面展示名：优先主题自带的 displayName，其次文件名。"""
+        return self.display_name or self.name
 
 
 @dataclass

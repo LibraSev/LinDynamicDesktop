@@ -134,6 +134,23 @@ def create_split_pixmap(
     radius: float = 8.0,
 ) -> QPixmap:
     """Render a WinDynamicDesktop-style diagonal day/night split thumbnail."""
+    day_pm = _load_cropped_pixmap(day_path, width, height)
+    night_pm = _load_cropped_pixmap(night_path, width, height)
+    return create_split_pixmap_from(day_pm, night_pm, width, height, radius)
+
+
+def create_split_pixmap_from(
+    day_pm: QPixmap | None,
+    night_pm: QPixmap | None,
+    width: int = 128,
+    height: int = 72,
+    radius: float = 8.0,
+) -> QPixmap:
+    """用已经解码好的两张小图拼出对角分割缩略图。
+
+    解码很贵（单张 4K JPEG 约 100ms），这里只做贴图，因此可以放心在
+    工作线程解码、主线程合成。
+    """
     canvas = QPixmap(width, height)
     canvas.fill(Qt.GlobalColor.transparent)
 
@@ -144,9 +161,6 @@ def create_split_pixmap(
     clip = QPainterPath()
     clip.addRoundedRect(QRectF(0, 0, width, height), radius, radius)
     painter.setClipPath(clip)
-
-    day_pm = _load_cropped_pixmap(day_path, width, height)
-    night_pm = _load_cropped_pixmap(night_path, width, height)
 
     if day_pm is not None:
         painter.drawPixmap(0, 0, day_pm)
@@ -203,6 +217,10 @@ def _load_cropped_pixmap(path: Path | None, width: int, height: int) -> QPixmap 
 class WallpaperPreviewCanvas(QWidget):
     """Smooth rounded 16:9 wallpaper preview canvas with bottom caption overlay."""
 
+    # 预览按这个尺寸解码：足够清晰，又比整张 4K 原图便宜得多（且可缓存）。
+    _PREVIEW_W = 1280
+    _PREVIEW_H = 720
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._pixmap: QPixmap | None = None
@@ -219,8 +237,8 @@ class WallpaperPreviewCanvas(QWidget):
         caption: str = "",
     ) -> None:
         if image_path is not None and image_path.is_file():
-            pm = QPixmap(str(image_path))
-            self._pixmap = None if pm.isNull() else pm
+            # 按显示尺寸解码（缓存），绝不整张 4K 原图抱在内存里反复重采样。
+            self._pixmap = imagecache.load_thumb(image_path, self._PREVIEW_W, self._PREVIEW_H)
         else:
             self._pixmap = None
 
@@ -472,7 +490,7 @@ class TimelineStripWidget(QFrame):
             self.slice_selected.emit(index)
 
     def thumbnail_jobs(self, width: int = 96, height: int = 54) -> list[tuple[int, Path, int, int]]:
-        """需要解码的 (下标, 路径, 宽, 高)。
+        """还需要解码的 (下标, 路径, 宽, 高)。
 
         解码必须离开主线程：单张 4K JPEG 即使走 DCT 缩放也要 ~100ms，
         16 格同步解码会让窗口硬卡 1.5 秒。线程里只能产出 QImage。
@@ -480,9 +498,16 @@ class TimelineStripWidget(QFrame):
         jobs: list[tuple[int, Path, int, int]] = []
         for button in self._buttons:
             raw = button.entry.get("image_path")
-            if raw:
-                jobs.append((button.index, Path(raw), width, height))
+            if not raw:
+                continue
+            path = Path(raw)
+            if imagecache.peek(path, width, height) is not None:
+                continue  # 已经在缓存里并贴好了
+            jobs.append((button.index, path, width, height))
         return jobs
+
+    def count(self) -> int:
+        return len(self._buttons)
 
     def apply_thumbnail(self, index: int, pixmap: QPixmap) -> None:
         if 0 <= index < len(self._buttons):
@@ -542,17 +567,21 @@ class ThemeListItemWidget(QWidget):
         root.addLayout(text_col, 1)
         self.update_entry(entry)
 
+    def set_split_pixmap(self, pixmap: QPixmap) -> None:
+        self._thumb.setPixmap(pixmap)
+
+    def set_split_images(self, day_pm: QPixmap | None, night_pm: QPixmap | None) -> None:
+        self._thumb.setPixmap(
+            create_split_pixmap_from(day_pm, night_pm, width=96, height=54, radius=7.0)
+        )
+
     def update_entry(self, entry: Any) -> None:
         self.entry = entry
-        pm = create_split_pixmap(
-            entry.day_highlight_path,
-            entry.night_highlight_path,
-            width=96,
-            height=54,
-            radius=7.0,
+        # 先画占位渐变，真正的日夜拼图由主窗口在工作线程里解码后补上。
+        self._thumb.setPixmap(
+            create_split_pixmap_from(None, None, width=96, height=54, radius=7.0)
         )
-        self._thumb.setPixmap(pm)
-        self._name_label.setText(entry.name)
+        self._name_label.setText(entry.display_name or entry.name)
 
         if entry.error:
             self._badge_label.setText("异常")
