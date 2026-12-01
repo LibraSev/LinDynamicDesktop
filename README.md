@@ -1,12 +1,106 @@
 # DDW — 动态桌面壁纸
 
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Arch%20Linux%20%7C%20KDE%20Plasma%206-1793d1.svg)](#依赖)
+[![Rust](https://img.shields.io/badge/rust-2024%20edition-dea584.svg)](https://www.rust-lang.org/)
+[![Python](https://img.shields.io/badge/python-%E2%89%A53.10-3776ab.svg)](requirements.txt)
+
 按太阳位置把一天切成 **日出 / 白天 / 日落 / 夜晚** 四段，在每个时段内按时间
 均分轮换 [WinDynamicDesktop](https://github.com/t1m0thyj/WinDynamicDesktop) 主题包
 （`.ddw`）里的图片，并同步到 KDE Plasma 的 **桌面、锁屏、登录界面**。
 
-- 目标环境：Arch Linux + KDE Plasma 6（Wayland / X11 均可）
-- 自带太阳位置计算（SunCalc 移植），无需联网也能算日出日落
-- 已实测主题：Big Sur、Catalina、Mojave Desert、Zelda: Wind Waker
+Rust 写的命令行 + 守护进程，PyQt6 写的图形界面。太阳位置本地计算，**离线可用**。
+目标环境：Arch Linux + KDE Plasma 6（Wayland / X11 均可）。
+
+![界面截图](docs/screenshot.png)
+
+## 特性
+
+- **四段式调度**：日出/白天/日落/夜晚，每段的图片按时间均分，切换点精确到秒；
+  只有白天/夜晚两段列表的主题自动降级
+- **真实天文计算**：SunCalc 公式移植，算出民用晨昏（−6°）、日出日落（−0.833°）、
+  黄金时刻（+6°）与太阳正午；支持极昼极夜降级
+- **无轮询**：守护进程用 `timerfd` + `signalfd` 等待下一次切片，休眠唤醒与系统
+  改时间会被 `TFD_TIMER_CANCEL_ON_SET` 捕获并立即重算
+- **三处同步**：桌面（`plasma-apply-wallpaperimage`）、锁屏（`kscreenlockerrc`）、
+  登录界面（`/var/lib/ddw`，一次性 sudo 初始化后日常免 root）
+- **图形界面**：主题库、实时预览、太阳时刻条、24 小时时间线、系统托盘常驻；
+  所有重活（解压、解码、systemctl）都在工作线程
+- **主题兼容**：`theme.json` 不是硬性要求，元数据叫 `主题名.json` 也能加载
+- **CLI 完备**：`info --json` 给脚本和 GUI 用，状态全部可查询
+
+## 依赖
+
+| 用途 | Arch 包 | 说明 |
+|---|---|---|
+| 构建 | `rust`（cargo ≥ 1.85） | 使用 edition 2024 |
+| 图形界面 | `python-pyqt6`、`qt6-wayland` | GUI 必需 |
+| 桌面壁纸 | `plasma-desktop` | 提供 `plasma-apply-wallpaperimage` |
+| 锁屏壁纸 | `kscreenlocker` | 提供 `kwriteconfig6` |
+
+```bash
+sudo pacman -S rust python-pyqt6 qt6-wayland
+```
+
+> Arch 的 PyQt6 装在系统 Python 里（`/usr/bin/python3`）。如果你的 `python3`
+> 来自 pyenv / conda / venv，`import PyQt6` 会失败。安装脚本生成的启动器已固定
+> 使用 `/usr/bin/python3`，一般无需操心。
+
+## 安装
+
+```bash
+git clone https://github.com/<你的用户名>/ddw.git
+cd ddw
+./install.sh                 # 构建并安装到 ~/.local
+./install.sh --service       # 同时安装并启用 systemd 用户服务
+./install.sh --autostart     # 同时添加登录自启项
+./install.sh --dry-run       # 只看会做什么，不写文件
+```
+
+安装内容：`~/.local/bin/ddw`、`~/.local/bin/ddw-gui`、`~/.local/lib/ddw/gui/`、
+`~/.local/share/applications/ddw-gui.desktop`、`~/.local/share/icons/.../ddw.svg`。
+
+如果 `~/.local/bin` 不在你的 `PATH` 里（Arch 默认配置通常不含），直接敲 `ddw`
+会提示找不到命令。脚本会检测并提示，手动加一行即可：
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc   # bash
+fish_add_path $HOME/.local/bin                            # fish
+```
+
+桌面菜单里的「DDW 动态桌面」不受影响——`.desktop` 里写的是绝对路径。
+
+## 快速开始
+
+```bash
+ddw set ~/下载/Mojave_Desert.ddw     # 设为当前主题并立即应用
+ddw service install --enable         # 登录后自动运行
+ddw-gui                              # 打开图形界面
+```
+
+## 命令速查
+
+| 命令 | 作用 |
+|---|---|
+| `ddw set <路径>` | 设为当前主题，保存配置，立即应用，并通知守护进程重载 |
+| `ddw set <路径> --no-apply` | 只更新配置与缓存，不改壁纸 |
+| `ddw apply` | 按当前时刻应用一次 |
+| `ddw apply --desktop-only` | 只改桌面 |
+| `ddw apply --lock-only` | 只改锁屏（`kscreenlockerrc`） |
+| `ddw apply --login-only` | 只更新登录界面图（`/var/lib/ddw/login.jpg`） |
+| `ddw info [路径] [--date YYYY-MM-DD]` | 主题信息、太阳时刻、24 小时时间线 |
+| `ddw info --json` | 结构化输出（GUI 与脚本使用） |
+| `ddw daemon` | 前台运行事件驱动守护进程 |
+| `ddw reload` | 通知运行中的守护进程重载配置（SIGHUP） |
+| `ddw pause` / `ddw resume` | 暂停 / 恢复自动切换（进程仍在运行） |
+| `ddw locate [--save]` | 通过 IP 大致定位，写入经纬度 |
+| `ddw service install [--enable]` | 安装 systemd 用户单元 |
+| `ddw service uninstall` | 停用并移除单元 |
+| `ddw service print-login-setup` | 打印登录界面的一次性 sudo 初始化脚本 |
+| `ddw clear-cache` | 清空 `~/.cache/ddw/themes` 解压缓存 |
+| `ddw gui` | 启动图形界面 |
+
+输出示例：
 
 ```
 $ ddw info
@@ -21,106 +115,20 @@ Current: [白天] Mojave_Desert_3.jpg -> next switch at 2026-12-01 10:02:03
 => 白天   12-01 07:59 ~ 12-01 10:02  (id= 3) Mojave_Desert_3.jpg
 ```
 
-## 依赖
-
-| 用途 | Arch 包 | 说明 |
-|---|---|---|
-| 构建 | `rust`（cargo ≥ 1.85） | 项目使用 edition 2024 |
-| 图形界面 | `python-pyqt6`、`qt6-wayland` | GUI 必需 |
-| 桌面壁纸 | `plasma-desktop` | 提供 `plasma-apply-wallpaperimage` |
-| 锁屏壁纸 | `kscreenlocker` | 提供 `kwriteconfig6` |
-
-```bash
-sudo pacman -S rust python-pyqt6 qt6-wayland
-```
-
-> **注意**：Arch 的 PyQt6 装在系统 Python 里（`/usr/bin/python3`）。如果你 PATH
-> 上的 `python3` 是 pyenv / conda / venv，`import PyQt6` 会失败。安装脚本生成的
-> 启动器已经固定使用 `/usr/bin/python3`，一般无需操心。
-
-## 安装
-
-```bash
-./install.sh                 # 构建并安装到 ~/.local
-./install.sh --service       # 同时安装并启用 systemd 用户服务
-./install.sh --autostart     # 同时添加登录自启项
-./install.sh --dry-run       # 只看会做什么，不写文件
-```
-
-安装内容：`~/.local/bin/ddw`、`~/.local/bin/ddw-gui`、`~/.local/lib/ddw/gui/`、
-`~/.local/share/applications/ddw-gui.desktop`、`~/.local/share/icons/.../ddw.svg`。
-
-如果 `~/.local/bin` 不在你的 `PATH` 里（很多 Arch 默认配置都不含），直接敲 `ddw`
-会提示找不到命令。脚本会检测并提示，手动加一行即可：
-
-```bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc   # bash
-fish_add_path $HOME/.local/bin                            # fish
-```
-
-桌面菜单里的「DDW 动态桌面」不受影响——`.desktop` 里写的是绝对路径。
-
-手动安装也可以：
-
-```bash
-cargo build --release --locked
-install -Dm755 target/release/ddw ~/.local/bin/ddw
-```
-
-## 快速开始
-
-```bash
-ddw set ~/下载/Mojave_Desert.ddw     # 设为当前主题并立即应用
-ddw service install --enable         # 登录后自动运行（systemd 用户服务）
-ddw-gui                              # 打开图形界面
-```
-
-## 命令速查
-
-| 命令 | 作用 |
-|---|---|
-| `ddw set <路径>` | 设为当前主题，保存配置，立即应用，并通知 daemon 重载 |
-| `ddw set <路径> --no-apply` | 只更新配置与缓存，不改壁纸 |
-| `ddw apply` | 按当前时刻应用一次 |
-| `ddw apply --desktop-only` | 只改桌面 |
-| `ddw apply --lock-only` | 只改锁屏（`kscreenlockerrc`） |
-| `ddw apply --login-only` | 只更新登录界面图（`/var/lib/ddw/login.jpg`） |
-| `ddw info [路径] [--date YYYY-MM-DD]` | 查看主题信息、太阳时刻、24 小时时间线 |
-| `ddw info --json` | 结构化输出（GUI 与脚本使用） |
-| `ddw daemon` | 前台运行事件驱动守护进程（timerfd + signalfd） |
-| `ddw reload` | 通知运行中的 daemon 重载配置（SIGHUP） |
-| `ddw pause` / `ddw resume` | 暂停 / 恢复自动切换（daemon 仍在运行） |
-| `ddw locate [--save]` | 通过 IP 大致定位，写入经纬度 |
-| `ddw service install [--enable]` | 安装 systemd 用户单元 |
-| `ddw service uninstall` | 停用并移除单元 |
-| `ddw service print-login-setup` | 打印登录界面的一次性 sudo 初始化脚本 |
-| `ddw clear-cache` | 清空 `~/.cache/ddw/themes` 解压缓存 |
-| `ddw gui` | 启动图形界面 |
-
 ## 图形界面
 
-```
-┌───────────────┬──────────────────────────────────────────┐
-│ 搜索主题…      │ 黎明 06:47 日出 07:17 晨金 07:59 正午 …  │
-│ ┌───────────┐ │ ┌──────────────────────────────────────┐ │
-│ │ ▪ Mojave  │ │ │                                      │ │
-│ │ ▪ Zelda   │ │ │           壁纸预览（当前时段）          │ │
-│ │ ▪ Big Sur │ │ │                                      │ │
-│ └───────────┘ │ └──────────────────────────────────────┘ │
-│ [导入][移除]   │ Mojave · 白天 · 第 3/7 张   [立即应用][设为当前] │
-│               │ 时间线（点击只预览，不改桌面）              │
-└───────────────┴──────────────────────────────────────────┘
-```
+左侧是主题库（带日夜对角分割缩略图），右侧是当前时段预览、太阳时刻条和
+24 小时时间线。点时间线只预览，不会改桌面。
 
-- **托盘**：图标带时段色环，右键可快速切主题、暂停自动切换、控制服务、退出
+- **托盘**：图标带时段色环；右键可快速切主题、暂停自动切换、控制服务、退出
 - **关窗不退出**：程序留在托盘；从托盘菜单「退出」才真正结束
-- **暂停**：写入 `config.toml` 的 `paused = true`，daemon 停止自动切换，
+- **暂停**：写入 `config.toml` 的 `paused = true`，守护进程停止自动切换，
   但 `ddw apply` 仍然可用
-- 没有系统托盘的环境（部分 Wayland 组合）会自动退化为「关窗即退出」，
-  状态栏会明确提示
+- 没有系统托盘的环境（部分 Wayland 组合）会自动退化为「关窗即退出」，状态栏有提示
 
-图形界面启动失败时的排查顺序：`python3 -c "import PyQt6"` 是否成功 →
-`/usr/bin/python3` 是否有 PyQt6 → `DDW_BIN` 是否指向可用的 `ddw`。
+界面卡顿的来源主要是主线程解码：单张 4K JPEG 全量解码约 200ms，16 格时间线
+就是 3 秒。这里用 `QImageReader` 在解码阶段缩放（约 100ms/张），并把所有解码
+放到工作线程（`QImage` 可跨线程，`QPixmap` 不行），实测主线程最大停顿 < 250ms。
 
 ## 主题格式与兼容规则
 
@@ -157,8 +165,8 @@ ddw-gui                              # 打开图形界面
 - **锁屏**：`kwriteconfig6` 写入 `~/.config/kscreenlockerrc` 的
   `[Greeter][Wallpaper][org.kde.image][General]`，同时写 `DynamicMode=0`
   （否则会被 Plasma 自带的昼夜调度覆盖）
-- **登录界面**：需要一次性 sudo 初始化。Plasma Login Manager 要求配置指向一个
-  固定的、plasmalogin 用户可读的路径：
+- **登录界面**：需要一次性 sudo 初始化。Plasma Login Manager 要求配置指向固定的、
+  plasmalogin 用户可读的路径：
 
 ```bash
 ddw service print-login-setup > /tmp/ddw-login.sh
@@ -169,13 +177,14 @@ bash /tmp/ddw-login.sh          # 会提示 sudo
 `/etc/plasmalogin.conf`、写入 `file:///var/lib/ddw/login.jpg`、回读校验、
 恢复原属主、安装开机前置的 `ddw-login.service`。**之后日常切换不需要 root。**
 
-回滚命令脚本会直接打印出来（含 `chown nobody:nobody` 与 `/var/lib/ddw` 清理）。
+脚本最后会打印回滚命令（含 `chown nobody:nobody` 与 `/var/lib/ddw` 清理）。
 
 ## 守护进程
 
 `ddw daemon` 用 `timerfd`（`CLOCK_REALTIME` + `TFD_TIMER_ABSTIME` +
 `TFD_TIMER_CANCEL_ON_SET`）等待下一次切片，用 `signalfd` 处理 `SIGHUP`（重载）与
-`SIGTERM`/`SIGINT`（退出）。系统时间跳变（含休眠唤醒）会被 `ECANCELED` 捕获并立即重算。
+`SIGTERM`/`SIGINT`（退出）。pid 文件用 `flock` 保护：进程被 `kill -9` 时内核自动
+释放锁，不会留下需要人工清理的僵尸文件，也不会误让第二个实例跑起来。
 
 ```bash
 systemctl --user status ddw.service
@@ -189,7 +198,7 @@ journalctl --user -u ddw.service -n 50
 | `ddw apply` 报 `desktop wallpaper command exited with ...` | 没有运行中的 plasmashell，或不在图形会话里。`plasmashell --replace &` 后重试 |
 | 改了主题但桌面没变 | 壁纸按 activity 生效；切换 activity 会看到旧图。属 Plasma 行为 |
 | 锁屏没变 | 检查 `~/.config/kscreenlockerrc` 里 `DynamicMode=0` 与 `Image=` 两项 |
-| 登录界面还是旧图 | 未执行一次性初始化，或 `/var/lib/ddw` 不可写；运行 `ddw info` 看 `login_sync_initialized` |
+| 登录界面还是旧图 | 未执行一次性初始化，或 `/var/lib/ddw` 不可写；`ddw info` 看 `login_sync_initialized` |
 | GUI 起不来，提示缺 PyQt6 | 用 `/usr/bin/python3`，或 `DDW_PYTHON=/usr/bin/python3 ddw-gui` |
 | 托盘图标不显示 | Wayland 需要 StatusNotifier 支持；此时关窗即退出，属预期行为 |
 | `ddw info` 第一次很慢 | 正在解压主题（Mojave 132MB），之后走缓存 |
@@ -200,11 +209,12 @@ journalctl --user -u ddw.service -n 50
 ```bash
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test                      # 19 个单测
+cargo test                       # 19 个单测
 /usr/bin/python3 -m compileall -q gui
 
 ./verify/isolated-cli-smoke.sh   # 隔离环境跑 CLI（真实系统零写入）
 ./verify/gui-offscreen-smoke.sh  # offscreen 跑 GUI 自检 + 单实例
+./verify/make-screenshot.py ...  # 重新生成 docs/screenshot.png
 ```
 
 > **测试隔离是硬要求**：`verify/*.sh` 会把 `XDG_CONFIG_HOME`、`XDG_CACHE_HOME`、
@@ -229,6 +239,36 @@ cargo test                      # 19 个单测
 极昼 / 极夜由正午太阳高度判定，此时自动降级：白天用 `dayImageList`，
 夜晚用 `nightImageList`。
 
+## 鸣谢
+
+这个项目站在不少人的肩膀上：
+
+- **[WinDynamicDesktop](https://github.com/t1m0thyj/WinDynamicDesktop)**（t1m0thyj，MPL-2.0）
+  —— 整个想法的源头。`.ddw` 主题格式、四段式时段划分、按太阳位置调度，
+  都是从它那里学来的。本项目是独立实现（Rust + Python），没有复制其源码；
+  如果你要移植它的 C# 代码，请注意那些文件必须继续以 MPL-2.0 发布，
+  详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- **[SunCalc](https://github.com/mourner/suncalc)**（Volodymyr Agafonkin，BSD-2-Clause）
+  —— `src/solar.rs` 的天文计算是它的移植。日出日落能精确到分钟，靠的是这份公式。
+- **Apple** —— macOS Mojave 起的动态桌面是这类工具共同的灵感来源；
+  README 截图里的主题素材版权属 Apple。
+- **[Matt Vince](https://www.mattvince.com/product/zelda-windwaker-dynamic-wallpaper-mac-osx)**
+  —— Zelda: Wind Waker 主题的原始美术；`.ddw` 打包 by
+  [@switch64](https://github.com/switch64)。
+- **KDE 社区** —— Plasma 6 的 `plasma-apply-wallpaperimage`、`kwriteconfig6`、
+  Plasma Login Manager 让"改三处壁纸"这件事变得可行。
+- **[Qt](https://www.qt.io/) / [PyQt6](https://riverbankcomputing.com/software/pyqt/)**、
+  **Rust 生态**（`clap`、`serde`、`chrono`、`zip`、`toml`、`anyhow`、`libc`）
+  —— 工具链本身。
+
+## 许可证
+
+本项目代码以 [MIT](LICENSE) 发布。
+
+`src/solar.rs` 作为 SunCalc 的移植，按 BSD-2-Clause 保留其声明；
+主题包与壁纸素材**不随本项目分发**，版权归各自作者。
+完整说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
 ## 卸载
 
 ```bash
@@ -238,7 +278,3 @@ cargo test                      # 19 个单测
 只删用户级安装的文件。配置、缓存、主题库会保留并打印路径；
 `/etc/plasmalogin.conf`、`/var/lib/ddw`、`/etc/systemd/system/ddw-login.service`
 属于系统改动，脚本只打印回滚命令，不会自动执行。
-
-## 许可证
-
-仓库当前未附许可证文件，如需分发请先补充。

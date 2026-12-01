@@ -2,18 +2,19 @@
 #
 # GUI 无头冒烟测试：offscreen 平台下跑 --self-test，验证窗口能构建、
 # 主题能加载、预览和时间线都出得来，且主线程没有长时间停顿。
+# 测试主题现场生成，不依赖本机素材。
 #
 #   ./verify/gui-offscreen-smoke.sh [ddw-gui 入口路径]
+#   DDW_BIN=/usr/local/bin/ddw ./verify/gui-offscreen-smoke.sh
 set -uo pipefail
 
 REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 ENTRY="${1:-$REPO/gui/ddw_gui.py}"
 DDW_BIN="${DDW_BIN:-$REPO/target/debug/ddw}"
-ZELDA="/home/user/Themes/Zelda_Wind_Waker_Outset_Island.ddw"
-MOJAVE="${DDW_THEMES_DIR:-/home/user/Themes}/Mojave_Desert.ddw"
 PY=/usr/bin/python3
 [[ -x "$PY" ]] || { echo "需要 /usr/bin/python3（带 PyQt6）" >&2; exit 2; }
 [[ -f "$ENTRY" ]] || { echo "找不到入口: $ENTRY" >&2; exit 2; }
+[[ -x "$DDW_BIN" ]] || { echo "找不到 ddw 二进制: $DDW_BIN（先 cargo build）" >&2; exit 2; }
 
 pass=0
 fail=0
@@ -22,13 +23,21 @@ no() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; fail=$((fail + 1)); }
 
 V="$(mktemp -d)"
 trap 'rm -rf "$V"' EXIT
-mkdir -p "$V"/{home,cfg,cache,data,run}
+mkdir -p "$V"/{home,cfg,cache,data,run,themes}
+
+THEME="$V/themes/Fixture.ddw"
+"$PY" "$REPO/verify/make-fixture-theme.py" "$THEME" \
+  --display-name "Fixture Theme" >/dev/null || { echo "生成 fixture 失败" >&2; exit 2; }
+
+mkdir -p "$V/data/ddw/themes"
+cp "$THEME" "$V/data/ddw/themes/Fixture.ddw"
 
 GUI_ENV=(
   env -i HOME="$V/home" PATH=/usr/bin:/bin
   XDG_CONFIG_HOME="$V/cfg" XDG_CACHE_HOME="$V/cache"
   XDG_DATA_HOME="$V/data" XDG_RUNTIME_DIR="$V/run"
   QT_QPA_PLATFORM=offscreen PYTHONPATH="$REPO" DDW_BIN="$DDW_BIN"
+  DDW_GUI_INSTANCE="smoke-$$-$RANDOM"
 )
 
 # timeout 不能直接包裹 shell 函数，所以把超时作为第一个参数传进来。
@@ -39,39 +48,34 @@ gui_run() {
 
 echo "==> 隔离目录: $V"
 echo "==> 入口: $ENTRY"
+echo "==> 测试主题: $THEME"
 
 echo
-echo "--- 自检：Zelda ---"
-if [[ -f "$ZELDA" ]]; then
-  out="$(gui_run 240 --self-test --theme "$ZELDA" 2>&1)"; code=$?
-  echo "$out" | sed 's/^/    /'
-  [[ $code -eq 0 ]] && ok "退出码 0" || no "退出码 $code"
-  echo "$out" | grep -q "SELFTEST OK" && ok "自检通过" || no "自检未通过"
-  echo "$out" | grep -qE "preview=1" && ok "预览图已渲染" || no "预览图为空"
-  if echo "$out" | grep -qoE "timeline=[0-9]+"; then
-    slices=$(echo "$out" | grep -oE "timeline=[0-9]+" | cut -d= -f2)
-    [[ "$slices" -ge 14 ]] && ok "时间线 $slices 格（>=14）" || no "时间线只有 $slices 格"
-  else
-    no "自检输出缺少 timeline 字段"
-  fi
-  if echo "$out" | grep -qoE "stall_ms=[0-9]+"; then
-    stall=$(echo "$out" | grep -oE "stall_ms=[0-9]+" | cut -d= -f2)
-    [[ "$stall" -lt 500 ]] && ok "主线程最大停顿 ${stall}ms（<500）" || no "主线程停顿 ${stall}ms 过大"
-  fi
+echo "--- 自检：冷缓存 ---"
+out="$(gui_run 240 --self-test --theme "$THEME" 2>&1)"; code=$?
+echo "$out" | sed 's/^/    /'
+[[ $code -eq 0 ]] && ok "退出码 0" || no "退出码 $code"
+echo "$out" | grep -q "SELFTEST OK" && ok "自检通过" || no "自检未通过"
+echo "$out" | grep -qE "preview=1" && ok "预览图已渲染" || no "预览图为空"
+if echo "$out" | grep -qoE "timeline=[0-9]+"; then
+  slices=$(echo "$out" | grep -oE "timeline=[0-9]+" | cut -d= -f2)
+  [[ "$slices" -ge 14 ]] && ok "时间线 $slices 格（>=14）" || no "时间线只有 $slices 格"
 else
-  echo "  (跳过：缺少 $ZELDA)"
+  no "自检输出缺少 timeline 字段"
+fi
+if echo "$out" | grep -qoE "stall_ms=[0-9]+"; then
+  stall=$(echo "$out" | grep -oE "stall_ms=[0-9]+" | cut -d= -f2)
+  [[ "$stall" -lt 500 ]] && ok "主线程最大停顿 ${stall}ms（<500）" || no "主线程停顿 ${stall}ms 过大"
+else
+  no "自检输出缺少 stall_ms 字段"
 fi
 
 echo
-echo "--- 自检：Mojave（大主题首次解压）---"
-if [[ -f "$MOJAVE" ]]; then
-  out="$(gui_run 300 --self-test --theme "$MOJAVE" 2>&1)"; code=$?
-  echo "$out" | sed 's/^/    /'
-  [[ $code -eq 0 ]] && ok "退出码 0" || no "退出码 $code"
-  echo "$out" | grep -q "SELFTEST OK" && ok "自检通过" || no "自检未通过"
-else
-  echo "  (跳过：缺少 $MOJAVE)"
-fi
+echo "--- 自检：热缓存（应复用已解压主题）---"
+out="$(gui_run 240 --self-test --theme "$THEME" 2>&1)"; code=$?
+echo "$out" | sed 's/^/    /'
+[[ $code -eq 0 ]] && ok "退出码 0" || no "退出码 $code"
+echo "$out" | grep -q "SELFTEST OK" && ok "自检通过" || no "自检未通过"
 
 echo
 echo "--- 单实例 ---"

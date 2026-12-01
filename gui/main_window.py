@@ -793,6 +793,10 @@ class MainWindow(QMainWindow):
         self._workers.add(worker)
         worker.finished_ok.connect(self._task_ok)
         worker.failed.connect(self._task_failed)
+        # 不能用自定义信号触发 deleteLater：finished_ok 是在 run() 内部发出的，
+        # 此时线程尚未真正结束，销毁 QThread 会让 Qt 直接 abort。
+        # 内置的 finished 信号在 run() 返回之后才发，才是安全的删除时机。
+        worker.finished.connect(worker.deleteLater)
         worker.start()
 
     @pyqtSlot(object)
@@ -806,8 +810,7 @@ class MainWindow(QMainWindow):
     def _finish_task(self, worker: object, result: Any, error: str | None) -> None:
         callbacks = self._pending.pop(worker, None)
         self._workers.discard(worker)
-        if isinstance(worker, WorkerTask):
-            worker.deleteLater()
+        # 删除交给 worker.finished -> deleteLater，见 _run 里的说明。
         if callbacks is None:
             return
         on_ok, on_err = callbacks
@@ -853,8 +856,12 @@ class MainWindow(QMainWindow):
         # 所以退出前必须等所有工作线程结束；实在等不到就硬退，绕开析构。
         stuck = False
         for worker in list(self._workers):
-            if not worker.wait(10_000):
-                stuck = True
+            try:
+                if not worker.wait(10_000):
+                    stuck = True
+            except RuntimeError:
+                # 已被 deleteLater 回收，Python 包装失效，跳过
+                pass
         self._workers.clear()
         self._pending.clear()
 

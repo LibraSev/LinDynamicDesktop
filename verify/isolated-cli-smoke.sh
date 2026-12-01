@@ -1,21 +1,20 @@
 #!/usr/bin/env bash
 #
-# CLI 隔离冒烟测试：真实系统零写入。
+# CLI 隔离冒烟测试：真实系统零写入，也不依赖任何外部素材。
 #
 # 所有 XDG_* 重定向到临时目录，并把 plasma-apply-wallpaperimage 换成记录型桩，
 # 这样即使 apply 真的跑起来也不会改到你的桌面配置。
 #
 #   ./verify/isolated-cli-smoke.sh [ddw 二进制路径]
+#   DDW_BIN=/usr/local/bin/ddw ./verify/isolated-cli-smoke.sh
 set -uo pipefail
 
 REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-DDW="${1:-$REPO/target/debug/ddw}"
-THEMES_DIR="${DDW_THEMES_DIR:-/home/user/Themes}"
-ZELDA="/home/user/Themes/Zelda_Wind_Waker_Outset_Island.ddw"
-MOJAVE="$THEMES_DIR/Mojave_Desert.ddw"
+DDW="${1:-${DDW_BIN:-$REPO/target/debug/ddw}}"
 
 PY=/usr/bin/python3
 [[ -x "$PY" ]] || PY=$(command -v python3)
+[[ -n "${PY:-}" ]] || { echo "需要 python3" >&2; exit 2; }
 
 pass=0
 fail=0
@@ -37,18 +36,23 @@ assert_json() {
 }
 
 [[ -x "$DDW" ]] || { echo "找不到 ddw 二进制: $DDW（先 cargo build）" >&2; exit 2; }
-for theme in "$ZELDA" "$MOJAVE"; do
-  [[ -f "$theme" ]] || { echo "缺少测试主题: $theme" >&2; exit 2; }
-done
 
 V="$(mktemp -d)"
 trap 'rm -rf "$V"' EXIT
-mkdir -p "$V"/{home,cfg,cache,data,run,bin}
+mkdir -p "$V"/{home,cfg,cache,data,run,bin,themes}
+
 cp "$REPO/verify/fake-bin/plasma-apply-wallpaperimage" "$V/bin/"
 chmod +x "$V/bin/plasma-apply-wallpaperimage"
-
 TRACE="$V/trace.log"
 export DDW_TRACE="$TRACE"
+
+# 测试素材现场生成，不依赖本机是否装了真实主题包
+ODD_META="$V/themes/OddMeta.ddw"     # 元数据叫 OddMeta.json，不是 theme.json
+STD_META="$V/themes/StdMeta.ddw"     # 标准 theme.json
+"$PY" "$REPO/verify/make-fixture-theme.py" "$ODD_META" --metadata auto \
+  --display-name "Odd Metadata Fixture" >/dev/null || { echo "生成 fixture 失败" >&2; exit 2; }
+"$PY" "$REPO/verify/make-fixture-theme.py" "$STD_META" \
+  --display-name "Standard Fixture" >/dev/null || { echo "生成 fixture 失败" >&2; exit 2; }
 
 run_ddw() {
   env -i HOME="$V/home" PATH="$V/bin:/usr/bin:/bin" \
@@ -67,27 +71,27 @@ real_lock_before=""
 
 echo
 echo "--- 主题元数据兼容 ---"
-out="$(run_ddw info --json "$ZELDA" 2>/dev/null)"
-assert_json "Zelda（元数据名为主题名）可加载" "$out" \
+out="$(run_ddw info --json "$ODD_META" 2>/dev/null)"
+assert_json "元数据名为主题名也能加载" "$out" \
   "d['four_segments'] is True and len({e['image_id'] for e in d['timeline']})==16"
-assert_json "Zelda 读到 displayName" "$out" "d['display_name'].startswith('Zelda')"
+assert_json "读到 displayName" "$out" "d['display_name'].startswith('Odd Metadata')"
 
-out="$(run_ddw info --json "$MOJAVE" 2>/dev/null)"
-assert_json "Mojave 可加载" "$out" \
+out="$(run_ddw info --json "$STD_META" 2>/dev/null)"
+assert_json "标准 theme.json 可加载" "$out" \
   "d['four_segments'] is True and len({e['image_id'] for e in d['timeline']})==16"
 
-marker=$(ls -d "$V/cache/ddw/themes"/Mojave_Desert-*/.ddw_extracted_ok 2>/dev/null | head -1)
+marker=$(ls -d "$V/cache/ddw/themes"/StdMeta-*/.ddw_extracted_ok 2>/dev/null | head -1)
 check "解压缓存标记已生成" test -f "$marker"
 check "sidecar 记录了选中的元数据" test -s "$(dirname "$marker")/.ddw_metadata"
 
 before=$(stat -c %Y "$(dirname "$marker")" 2>/dev/null)
-run_ddw info --json "$MOJAVE" >/dev/null 2>&1
+run_ddw info --json "$STD_META" >/dev/null 2>&1
 after=$(stat -c %Y "$(dirname "$marker")" 2>/dev/null)
 check "二次运行复用缓存（未重新解压）" test "$before" = "$after"
 
 echo
 echo "--- 配置与壁纸应用（桩）---"
-run_ddw set "$MOJAVE" >/dev/null 2>&1
+run_ddw set "$STD_META" >/dev/null 2>&1
 check "set 写入隔离配置" grep -q "theme_path" "$V/cfg/ddw/config.toml"
 check "set 调用了桌面壁纸命令" grep -q plasma-apply-wallpaperimage "$TRACE"
 
@@ -137,7 +141,7 @@ if [[ -n "$real_lock_before" ]]; then
 else
   echo "  (跳过：用户没有 kscreenlockerrc)"
 fi
-check "真实桌面未出现 ddw 测试路径" \
+check "真实桌面未出现测试主题路径" \
   bash -c "! grep -q 'ddw/cache/ddw/themes' '$HOME/.config/plasma-org.kde.plasma.desktop-appletsrc' 2>/dev/null"
 
 echo

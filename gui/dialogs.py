@@ -220,16 +220,32 @@ class LoginSetupDialog(QDialog):
         worker = WorkerTask(self._cli.print_login_setup, self)
         worker.finished_ok.connect(self._on_loaded)
         worker.failed.connect(self._on_failed)
+        # 内置 finished 在 run() 返回后才发，是安全的删除时机。
+        worker.finished.connect(worker.deleteLater)
         self._worker = worker
         worker.start()
 
+    def closeEvent(self, event) -> None:  # noqa: N802
+        # 关闭前等线程收尾，否则析构会销毁运行中的 QThread 并 abort。
+        worker = self._worker
+        if worker is not None:
+            try:
+                if worker.isRunning():
+                    worker.wait(5000)
+            except RuntimeError:
+                # worker 已被 deleteLater 回收，Python 包装对象失效，忽略即可。
+                pass
+        super().closeEvent(event)
+
     def _on_loaded(self, script: object) -> None:
+        self._worker = None  # 线程即将被 deleteLater 回收，别留悬空引用
         self._editor.setPlainText(str(script))
         self._copy_btn.setEnabled(True)
         self._save_btn.setEnabled(True)
         self._refresh_btn.setEnabled(True)
 
     def _on_failed(self, err: str) -> None:
+        self._worker = None
         self._editor.setPlainText(f"生成脚本失败：\n{err}")
         self._refresh_btn.setEnabled(True)
 

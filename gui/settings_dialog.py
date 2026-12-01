@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QTime, pyqtSignal
+from PyQt6.QtCore import QTime, pyqtSignal, pyqtSlot
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -41,7 +41,8 @@ class SettingsDialog(QDialog):
     def __init__(self, cli: DdwCli, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._cli = cli
-        self._worker: WorkerTask | None = None
+        self._pending: dict[WorkerTask, tuple] = {}
+        self._workers: set[WorkerTask] = set()
         self.setWindowTitle("DDW 设置")
         self.setMinimumWidth(620)
 
@@ -382,10 +383,41 @@ class SettingsDialog(QDialog):
 
     def _run(self, fn, on_ok, on_err=None) -> None:
         worker = WorkerTask(fn, self)
-        worker.finished_ok.connect(lambda result: on_ok(result))
-        worker.failed.connect(lambda message: (on_err or self._default_error)(message))
-        self._worker = worker
+        self._pending[worker] = (on_ok, on_err)
+        self._workers.add(worker)
+        # 必须连到 QObject 的槽上：直接连普通 lambda 会在工作线程里执行，
+        # 而回调里全是弹框、改控件这类只能在 GUI 线程做的事。
+        worker.finished_ok.connect(self._task_ok)
+        worker.failed.connect(self._task_failed)
+        worker.finished.connect(worker.deleteLater)
         worker.start()
+
+    @pyqtSlot(object)
+    def _task_ok(self, result: object) -> None:
+        self._finish(self.sender(), result, None)
+
+    @pyqtSlot(str)
+    def _task_failed(self, message: str) -> None:
+        self._finish(self.sender(), None, message)
+
+    def _finish(self, worker: object, result: object, error: str | None) -> None:
+        callbacks = self._pending.pop(worker, None)
+        self._workers.discard(worker)
+        if callbacks is None:
+            return
+        on_ok, on_err = callbacks
+        if error is None:
+            on_ok(result)
+        else:
+            (on_err or self._default_error)(error)
+
+    def done(self, result: int) -> None:
+        # 关闭前等后台线程收尾，否则析构会销毁运行中的 QThread 并 abort。
+        for worker in list(self._workers):
+            worker.wait(5000)
+        self._workers.clear()
+        self._pending.clear()
+        super().done(result)
 
     def _default_error(self, message: str) -> None:
         QMessageBox.warning(self, "操作失败", message)

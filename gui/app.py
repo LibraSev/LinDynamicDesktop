@@ -17,13 +17,21 @@ from .widgets import create_app_icon
 
 
 class SingleInstance(QObject):
-    """基于 QLocalServer 的单实例保护（不依赖 DBus，offscreen 下也能测）。"""
+    """基于 QLocalServer 的单实例保护（不依赖 DBus，offscreen 下也能测）。
+
+    注意 QLocalServer 会把 socket 建在 /tmp 而不是 XDG_RUNTIME_DIR，所以名字是
+    全局的：测试或并行实例需要靠 DDW_GUI_INSTANCE 换一个命名空间，否则会和
+    用户真实运行的窗口抢同一个 socket。
+    """
 
     activated = pyqtSignal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
+        suffix = os.environ.get("DDW_GUI_INSTANCE", "").strip()
         self._name = f"ddw-gui-{os.geteuid()}"
+        if suffix:
+            self._name = f"{self._name}-{suffix}"
         self._server: QLocalServer | None = None
 
     def acquire(self) -> bool:
