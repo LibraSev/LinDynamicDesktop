@@ -36,12 +36,20 @@ def main() -> int:
         help="逐个选中列表项，让所有主题缩略图都渲染出来（默认开启）",
     )
     parser.add_argument("--warm-delay", type=float, default=2.5, help="预热时每个主题的停留秒数")
+    parser.add_argument(
+        "--lang",
+        default="zh-CN",
+        choices=["zh-CN", "en"],
+        help="截图所用界面语言，写入 DDW_LANG（默认 zh-CN）",
+    )
     args = parser.parse_args()
 
     if not args.theme.exists():
         sys.stderr.write(f"主题不存在: {args.theme}\n")
         return 2
 
+    # 必须在任何 tr() 之前设置，否则界面语言会被首次调用固化。
+    os.environ["DDW_LANG"] = args.lang
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
     from PyQt6.QtCore import Qt, QTimer

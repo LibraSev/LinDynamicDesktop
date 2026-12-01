@@ -211,6 +211,35 @@ journalctl --user -u ddw.service -n 50
 | `ddw info` 第一次很慢 | 正在解压主题（Mojave 132MB），之后走缓存 |
 | 缓存占空间 | `ddw clear-cache`；三套 Apple 主题解压后约 360MB |
 
+## 界面语言
+
+命令行、图形界面与桌面菜单项都支持中英文。启动时按 `DDW_LANG` → `LC_ALL` →
+`LC_MESSAGES` → `LANG` 的顺序解析，都取不到就用英文；`zh_CN.UTF-8`、`zh`、
+`zh-Hans` 都会归一到 `zh-CN`。
+
+```bash
+ddw info                    # 跟随系统语言
+DDW_LANG=zh-CN ddw info     # 单条命令强制中文
+DDW_LANG=en ddw-gui         # 图形界面强制英文
+```
+
+想长期生效，把 `DDW_LANG` 写进 shell 配置，或写进 `~/.config/environment.d/ddw.conf`
+（systemd 用户会话会读取）：
+
+```ini
+DDW_LANG=zh-CN
+```
+
+几点说明：
+
+- 语言在进程启动时读取一次，切换后需要重启 `ddw-gui` 才生效。
+- 错误信息、`[ddw]` 守护进程日志、systemd 单元描述、生成的登录界面初始化脚本
+  **保持英文**，这样日志仍可 grep、issue 也好对照。
+- `--json` 输出与语言无关：`segment` 始终是 `sunrise|day|sunset|night`。
+- `ddw --help` 与 clap 生成的用法说明目前仍是英文；运行时输出已本地化。
+- 新增语言只需往 `locales/` 放一个 JSON 并在 `src/i18n.rs` 加一行；
+  `./verify/check-i18n.sh` 会校验 key 对齐、占位符一致与未使用项。
+
 ## 开发与验证
 
 ```bash
@@ -222,6 +251,7 @@ cargo test                       # 19 个单测
 ./verify/isolated-cli-smoke.sh   # 隔离环境跑 CLI（真实系统零写入）
 ./verify/gui-offscreen-smoke.sh  # offscreen 跑 GUI 自检 + 单实例
 ./verify/check-desktop-integration.sh   # 图标/启动器集成（必须在真实图形会话里跑）
+./verify/check-i18n.sh           # 词表校验：key 对齐、占位符、未使用项
 ./verify/make-screenshot.py ...  # 重新生成 docs/screenshot.png
 ```
 

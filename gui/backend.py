@@ -14,6 +14,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from . import i18n
+from .i18n import tr
+
 from PyQt6.QtCore import QObject, QThread, pyqtSignal
 
 DEFAULT_LAT = 39.9042
@@ -24,35 +27,36 @@ DEFAULT_TRANSITION_MINUTES = 60
 DEFAULT_LOGIN_WALLPAPER_PATH = "/var/lib/ddw/login.jpg"
 SERVICE_NAME = "ddw.service"
 
+# 只存词表 key，显示时再 tr()：模块导入早于语言初始化，不能在这里固化译文。
 CITY_PRESETS: list[tuple[str, float, float]] = [
-    ("北京 (Beijing)", 39.9042, 116.4074),
-    ("上海 (Shanghai)", 31.2304, 121.4737),
-    ("广州 (Guangzhou)", 23.1291, 113.2644),
-    ("深圳 (Shenzhen)", 22.5431, 114.0579),
-    ("成都 (Chengdu)", 30.5728, 104.0668),
-    ("杭州 (Hangzhou)", 30.2741, 120.1551),
-    ("武汉 (Wuhan)", 30.5928, 114.3055),
-    ("西安 (Xi'an)", 34.3416, 108.9398),
-    ("南京 (Nanjing)", 32.0603, 118.7969),
-    ("重庆 (Chongqing)", 29.5630, 106.5516),
-    ("台北 (Taipei)", 25.0330, 121.5654),
-    ("香港 (Hong Kong)", 22.3193, 114.1694),
-    ("东京 (Tokyo)", 35.6762, 139.6503),
-    ("新加坡 (Singapore)", 1.3521, 103.8198),
-    ("伦敦 (London)", 51.5074, -0.1278),
-    ("纽约 (New York)", 40.7128, -74.0060),
-    ("旧金山 (San Francisco)", 37.7749, -122.4194),
+    ("gui.city.beijing", 39.9042, 116.4074),
+    ("gui.city.shanghai", 31.2304, 121.4737),
+    ("gui.city.guangzhou", 23.1291, 113.2644),
+    ("gui.city.shenzhen", 22.5431, 114.0579),
+    ("gui.city.chengdu", 30.5728, 104.0668),
+    ("gui.city.hangzhou", 30.2741, 120.1551),
+    ("gui.city.wuhan", 30.5928, 114.3055),
+    ("gui.city.xian", 34.3416, 108.9398),
+    ("gui.city.nanjing", 32.0603, 118.7969),
+    ("gui.city.chongqing", 29.5630, 106.5516),
+    ("gui.city.taipei", 25.0330, 121.5654),
+    ("gui.city.hong_kong", 22.3193, 114.1694),
+    ("gui.city.tokyo", 35.6762, 139.6503),
+    ("gui.city.singapore", 1.3521, 103.8198),
+    ("gui.city.london", 51.5074, -0.1278),
+    ("gui.city.new_york", 40.7128, -74.0060),
+    ("gui.city.san_francisco", 37.7749, -122.4194),
 ]
 
 FILL_MODE_OPTIONS: list[tuple[str, str]] = [
-    ("", "默认（跟随 Plasma 设置）"),
-    ("preserveAspectCrop", "缩放并裁剪 (preserveAspectCrop)"),
-    ("preserveAspectFit", "保持比例适应 (preserveAspectFit)"),
-    ("stretch", "拉伸填充 (stretch)"),
-    ("pad", "居中 (pad)"),
-    ("tile", "平铺 (tile)"),
-    ("tileVertically", "垂直平铺 (tileVertically)"),
-    ("tileHorizontally", "水平平铺 (tileHorizontally)"),
+    ("", "gui.fill.default"),
+    ("preserveAspectCrop", "gui.fill.preserve_aspect_crop"),
+    ("preserveAspectFit", "gui.fill.preserve_aspect_fit"),
+    ("stretch", "gui.fill.stretch"),
+    ("pad", "gui.fill.pad"),
+    ("tile", "gui.fill.tile"),
+    ("tileVertically", "gui.fill.tile_vertically"),
+    ("tileHorizontally", "gui.fill.tile_horizontally"),
 ]
 
 
@@ -419,7 +423,7 @@ def discover_themes(active_theme_path: str | None = None) -> list[ThemeEntry]:
 def import_theme_to_library(source: Path, copy_to_library: bool = True) -> Path:
     src = Path(source).expanduser().resolve()
     if not src.exists():
-        raise FileNotFoundError(f"主题路径不存在: {src}")
+        raise FileNotFoundError(tr("gui.error.theme_missing", path=src))
 
     if not copy_to_library:
         return src
@@ -431,7 +435,7 @@ def import_theme_to_library(source: Path, copy_to_library: bool = True) -> Path:
     if dest.exists() and _same_inode(src, dest):
         return dest.resolve()
     if _is_within(dest, src) or _is_within(lib_dir, src):
-        raise ValueError("不能把主题库复制到它自身内部")
+        raise ValueError(tr("gui.error.library_nested"))
 
     # 目标已存在时先整体挪走再复制：复制失败可以原样还原，
     # 而不是像以前那样直接 rmtree 把用户库里的主题删掉。
@@ -485,7 +489,7 @@ def remove_library_theme(target: Path) -> None:
     lib_dir = themes_library_dir().resolve()
     resolved = target.expanduser().resolve()
     if lib_dir not in resolved.parents:
-        raise PermissionError("仅允许删除主题库目录中的主题文件")
+        raise PermissionError(tr("gui.error.remove_outside_library"))
     if resolved.is_dir():
         shutil.rmtree(resolved)
     elif resolved.is_file():
@@ -506,14 +510,14 @@ class DdwCli:
         if self.binary is None or not self.binary.is_file():
             self.binary = find_ddw_binary()
         if self.binary is None:
-            raise DdwCliError(
-                "未找到 `ddw` 可执行文件。请先执行 `cargo build --release` "
-                "或将 `ddw` 安装到 ~/.local/bin/ddw。"
-            )
+            raise DdwCliError(tr("gui.error.ddw_missing"))
         return self.binary
 
     def run(self, args: list[str], timeout: int = 30) -> str:
         binary = self.ensure_binary()
+        # 把界面语言传给 CLI，这样它的人类可读输出与界面保持一致；
+        # `--json` 路径不受影响（字段都是语言中立的枚举）。
+        env = {**os.environ, "DDW_LANG": i18n.locale()}
         try:
             proc = subprocess.run(
                 [str(binary), *args],
@@ -521,11 +525,14 @@ class DdwCli:
                 text=True,
                 timeout=timeout,
                 check=False,
+                env=env,
             )
         except subprocess.TimeoutExpired as exc:
-            raise DdwCliError(f"执行 `ddw {' '.join(args)}` 超时（{timeout}s）") from exc
+            raise DdwCliError(
+                tr("gui.error.cli_timeout", args=" ".join(args), timeout=timeout)
+            ) from exc
         except OSError as exc:
-            raise DdwCliError(f"无法启动 `{binary}`: {exc}") from exc
+            raise DdwCliError(tr("gui.error.cli_spawn", binary=binary, error=exc)) from exc
 
         if proc.returncode != 0:
             msg = proc.stderr.strip() or proc.stdout.strip() or f"exit code {proc.returncode}"
@@ -543,7 +550,7 @@ class DdwCli:
         try:
             return json.loads(raw)
         except json.JSONDecodeError as exc:
-            raise DdwCliError(f"解析 `ddw info --json` 输出失败: {exc}") from exc
+            raise DdwCliError(tr("gui.error.json_info", error=exc)) from exc
 
     def set_theme(self, theme_path: Path, no_apply: bool = False) -> str:
         args = ["set", str(theme_path)]
@@ -578,7 +585,7 @@ class DdwCli:
         try:
             return json.loads(raw)
         except json.JSONDecodeError as exc:
-            raise DdwCliError(f"解析 `ddw locate --json` 输出失败: {exc}") from exc
+            raise DdwCliError(tr("gui.error.json_locate", error=exc)) from exc
 
     def clear_cache(self) -> str:
         return self.run(["clear-cache"], timeout=15)
@@ -697,8 +704,8 @@ def control_user_service(action: str) -> str:
     )
     if proc.returncode != 0:
         msg = proc.stderr.strip() or proc.stdout.strip() or f"exit code {proc.returncode}"
-        raise DdwCliError(f"systemctl --user {action} 失败: {msg}")
-    return proc.stdout.strip() or f"已执行 systemctl --user {action} {SERVICE_NAME}"
+        raise DdwCliError(tr("gui.error.systemctl", action=action, error=msg))
+    return proc.stdout.strip() or tr("gui.status.systemctl_done", action=action, unit=SERVICE_NAME)
 
 
 def fetch_service_logs(lines: int = 50) -> str:
@@ -714,9 +721,9 @@ def fetch_service_logs(lines: int = 50) -> str:
         if out:
             return out
         err = proc.stderr.strip()
-        return err or "暂无 ddw.service 日志记录。"
+        return err or tr("gui.log.empty")
     except OSError as exc:
-        return f"无法调用 journalctl: {exc}"
+        return tr("gui.log.journalctl_failed", error=exc)
 
 
 class WorkerTask(QThread):

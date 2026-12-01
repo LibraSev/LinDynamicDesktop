@@ -33,6 +33,7 @@ from .backend import (
     WorkerTask,
     is_login_sync_initialized,
 )
+from .i18n import tr
 
 
 class SettingsDialog(QDialog):
@@ -43,23 +44,23 @@ class SettingsDialog(QDialog):
         self._cli = cli
         self._pending: dict[WorkerTask, tuple] = {}
         self._workers: set[WorkerTask] = set()
-        self.setWindowTitle("LinDynamicDesktop 设置")
+        self.setWindowTitle(tr("gui.settings.title"))
         self.setMinimumWidth(620)
 
         self._cfg = backend.load_config()
 
         layout = QVBoxLayout(self)
         tabs = QTabWidget()
-        tabs.addTab(self._build_schedule_tab(), "调度")
-        tabs.addTab(self._build_wallpaper_tab(), "壁纸")
-        tabs.addTab(self._build_service_tab(), "服务")
+        tabs.addTab(self._build_schedule_tab(), tr("gui.settings.tab.schedule"))
+        tabs.addTab(self._build_wallpaper_tab(), tr("gui.settings.tab.wallpaper"))
+        tabs.addTab(self._build_service_tab(), tr("gui.settings.tab.service"))
         layout.addWidget(tabs, 1)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("保存并应用")
-        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("gui.settings.save_apply"))
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("gui.common.cancel"))
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -74,61 +75,61 @@ class SettingsDialog(QDialog):
 
         self._solar_radio = QPushButton()
         self._solar_radio.setCheckable(True)
-        self._solar_radio.setText("按太阳位置（按经纬度实时计算日出日落）")
+        self._solar_radio.setText(tr("gui.settings.mode.solar"))
         self._manual_radio = QPushButton()
         self._manual_radio.setCheckable(True)
-        self._manual_radio.setText("按固定时间（手动指定日出日落）")
+        self._manual_radio.setText(tr("gui.settings.mode.manual"))
         for radio in (self._solar_radio, self._manual_radio):
             radio.setAutoExclusive(True)
             radio.clicked.connect(self._sync_mode_widgets)
 
-        mode_box = QGroupBox("调度方式")
+        mode_box = QGroupBox(tr("gui.settings.group.mode"))
         mode_layout = QVBoxLayout(mode_box)
         mode_layout.addWidget(self._solar_radio)
         mode_layout.addWidget(self._manual_radio)
         outer.addWidget(mode_box)
 
-        self._location_box = QGroupBox("位置")
+        self._location_box = QGroupBox(tr("gui.settings.group.location"))
         form = QFormLayout(self._location_box)
 
         self._city_combo = QComboBox()
-        self._city_combo.addItem("自定义…", None)
-        for label, lat, lon in CITY_PRESETS:
-            self._city_combo.addItem(label, (lat, lon))
+        self._city_combo.addItem(tr("gui.settings.custom"), None)
+        for label_key, lat, lon in CITY_PRESETS:
+            self._city_combo.addItem(tr(label_key), (lat, lon))
         self._city_combo.currentIndexChanged.connect(self._on_city_changed)
-        form.addRow("城市预设", self._city_combo)
+        form.addRow(tr("gui.settings.city_preset"), self._city_combo)
 
         self._lat_spin = QDoubleSpinBox()
         self._lat_spin.setRange(-90.0, 90.0)
         self._lat_spin.setDecimals(4)
         self._lat_spin.setSingleStep(0.1)
-        form.addRow("纬度", self._lat_spin)
+        form.addRow(tr("gui.settings.latitude"), self._lat_spin)
 
         self._lon_spin = QDoubleSpinBox()
         self._lon_spin.setRange(-180.0, 180.0)
         self._lon_spin.setDecimals(4)
         self._lon_spin.setSingleStep(0.1)
-        form.addRow("经度", self._lon_spin)
+        form.addRow(tr("gui.settings.longitude"), self._lon_spin)
 
-        self._locate_btn = QPushButton("通过 IP 自动定位")
+        self._locate_btn = QPushButton(tr("gui.settings.locate_via_ip"))
         self._locate_btn.clicked.connect(self._detect_location)
         form.addRow("", self._locate_btn)
         outer.addWidget(self._location_box)
 
-        self._time_box = QGroupBox("固定时间")
+        self._time_box = QGroupBox(tr("gui.settings.group.fixed_time"))
         time_form = QFormLayout(self._time_box)
         self._sunrise_edit = QTimeEdit()
         self._sunrise_edit.setDisplayFormat("HH:mm")
-        time_form.addRow("日出", self._sunrise_edit)
+        time_form.addRow(tr("gui.settings.sunrise"), self._sunrise_edit)
         self._sunset_edit = QTimeEdit()
         self._sunset_edit.setDisplayFormat("HH:mm")
-        time_form.addRow("日落", self._sunset_edit)
+        time_form.addRow(tr("gui.settings.sunset"), self._sunset_edit)
         self._transition_spin = QSpinBox()
         self._transition_spin.setRange(0, 180)
         self._transition_spin.setSingleStep(5)
-        self._transition_spin.setSuffix(" 分钟")
-        time_form.addRow("过渡时长", self._transition_spin)
-        hint = QLabel("过渡时长指日出/日落这一段渐变的总时长，会平均分给该段的图片。")
+        self._transition_spin.setSuffix(" " + tr("gui.settings.transition_suffix"))
+        time_form.addRow(tr("gui.settings.transition"), self._transition_spin)
+        hint = QLabel(tr("gui.settings.transition_hint"))
         hint.setWordWrap(True)
         hint.setStyleSheet("color: palette(placeholder-text); font-size: 11px;")
         time_form.addRow("", hint)
@@ -141,27 +142,27 @@ class SettingsDialog(QDialog):
         page = QWidget()
         outer = QVBoxLayout(page)
 
-        box = QGroupBox("桌面壁纸")
+        box = QGroupBox(tr("gui.settings.group.wallpaper"))
         form = QFormLayout(box)
         self._fill_combo = QComboBox()
-        for value, label in FILL_MODE_OPTIONS:
-            self._fill_combo.addItem(label, value)
-        form.addRow("填充模式", self._fill_combo)
+        for value, label_key in FILL_MODE_OPTIONS:
+            self._fill_combo.addItem(tr(label_key), value)
+        form.addRow(tr("gui.settings.fill_mode"), self._fill_combo)
 
         self._command_edit = QLineEdit()
-        self._command_edit.setPlaceholderText("留空则使用 plasma-apply-wallpaperimage；用 %f 代表图片路径")
-        form.addRow("自定义命令", self._command_edit)
+        self._command_edit.setPlaceholderText(tr("gui.settings.command_placeholder"))
+        form.addRow(tr("gui.settings.custom_command"), self._command_edit)
         outer.addWidget(box)
 
-        sync_box = QGroupBox("同步目标")
+        sync_box = QGroupBox(tr("gui.settings.group.sync"))
         sync_layout = QVBoxLayout(sync_box)
-        self._sync_lock_check = QCheckBox("同步锁屏界面（kscreenlockerrc）")
-        self._sync_login_check = QCheckBox("同步登录界面（Plasma Login Manager）")
+        self._sync_lock_check = QCheckBox(tr("gui.settings.sync_lock"))
+        self._sync_login_check = QCheckBox(tr("gui.settings.sync_login"))
         sync_layout.addWidget(self._sync_lock_check)
         sync_layout.addWidget(self._sync_login_check)
 
         path_row = QHBoxLayout()
-        path_row.addWidget(QLabel("登录壁纸路径"))
+        path_row.addWidget(QLabel(tr("gui.settings.login_path")))
         self._login_path_edit = QLineEdit()
         self._login_path_edit.setReadOnly(True)
         path_row.addWidget(self._login_path_edit, 1)
@@ -179,30 +180,30 @@ class SettingsDialog(QDialog):
         page = QWidget()
         outer = QVBoxLayout(page)
 
-        status_box = QGroupBox("systemd 用户服务")
+        status_box = QGroupBox(tr("gui.settings.group.service"))
         status_layout = QVBoxLayout(status_box)
         self._service_status = QLabel()
         self._service_status.setWordWrap(True)
         status_layout.addWidget(self._service_status)
 
         row = QHBoxLayout()
-        for label, action in (
-            ("安装并启用", "install"),
-            ("启动", "start"),
-            ("重启", "restart"),
-            ("停止", "stop"),
+        for label_key, action in (
+            ("gui.settings.install_enable", "install"),
+            ("gui.settings.start", "start"),
+            ("gui.settings.restart", "restart"),
+            ("gui.settings.stop", "stop"),
         ):
-            button = QPushButton(label)
+            button = QPushButton(tr(label_key))
             button.clicked.connect(lambda *_, act=action: self._service_control(act))
             row.addWidget(button)
         row.addStretch(1)
         status_layout.addLayout(row)
 
         second = QHBoxLayout()
-        logs_btn = QPushButton("查看日志…")
+        logs_btn = QPushButton(tr("gui.settings.view_logs"))
         logs_btn.clicked.connect(self._show_logs)
         second.addWidget(logs_btn)
-        login_btn = QPushButton("登录界面初始化…")
+        login_btn = QPushButton(tr("gui.settings.login_setup"))
         login_btn.clicked.connect(self._open_login_setup)
         second.addWidget(login_btn)
         second.addStretch(1)
@@ -263,55 +264,62 @@ class SettingsDialog(QDialog):
         path = self._login_path_edit.text().strip()
         ready = is_login_sync_initialized(path)
         if ready:
-            self._login_status.setText("状态：已初始化，日常切换无需 sudo。")
+            self._login_status.setText(tr("gui.settings.login_ready"))
             self._login_status.setStyleSheet("color: #16a34a; font-weight: 600;")
         else:
-            self._login_status.setText(
-                "状态：尚未初始化。点击下方「登录界面初始化…」执行一次性 sudo 脚本后生效。"
-            )
+            self._login_status.setText(tr("gui.settings.login_pending"))
             self._login_status.setStyleSheet("color: #d97706; font-weight: 600;")
 
     def _refresh_service_status(self) -> None:
         status = backend.query_service_status()
         if not status.installed:
-            self._service_status.setText(f"未安装。单元文件将写入 {status.unit_path}")
+            self._service_status.setText(
+                tr("gui.settings.service_not_installed", path=status.unit_path)
+            )
             return
-        running = "运行中" if status.pid_is_ddw else "未运行"
-        pid = f"（pid {status.daemon_pid}）" if status.pid_is_ddw else ""
+        if status.pid_is_ddw:
+            running = tr("gui.settings.running_with_pid", pid=status.daemon_pid)
+        else:
+            running = tr("gui.settings.not_running")
         self._service_status.setText(
-            f"已安装：{status.unit_path}\n"
-            f"状态：{status.active_state} / {status.enabled_state} · 守护进程 {running}{pid}"
+            tr(
+                "gui.settings.service_status",
+                path=status.unit_path,
+                active=status.active_state,
+                enabled=status.enabled_state,
+                running=running,
+            )
         )
 
     # ---- 动作 ----
 
     def _detect_location(self) -> None:
         self._locate_btn.setEnabled(False)
-        self._locate_btn.setText("定位中…")
+        self._locate_btn.setText(tr("gui.settings.locating"))
 
         def done(result: object) -> None:
             self._locate_btn.setEnabled(True)
-            self._locate_btn.setText("通过 IP 自动定位")
+            self._locate_btn.setText(tr("gui.settings.locate_via_ip"))
             if isinstance(result, dict):
                 self._lat_spin.setValue(float(result.get("latitude", 0.0)))
                 self._lon_spin.setValue(float(result.get("longitude", 0.0)))
-                city = result.get("city") or result.get("country") or "未知"
-                self._locate_btn.setText(f"已定位：{city}")
+                city = result.get("city") or result.get("country") or tr("gui.common.unknown")
+                self._locate_btn.setText(tr("gui.settings.located", city=city))
 
         def failed(message: str) -> None:
             self._locate_btn.setEnabled(True)
-            self._locate_btn.setText("通过 IP 自动定位")
-            QMessageBox.warning(self, "定位失败", message)
+            self._locate_btn.setText(tr("gui.settings.locate_via_ip"))
+            QMessageBox.warning(self, tr("gui.settings.locate_failed"), message)
 
         self._run(lambda: self._cli.locate(save=False), done, failed)
 
     def _service_control(self, action: str) -> None:
         def done(message: object) -> None:
             self._refresh_service_status()
-            QMessageBox.information(self, "服务", str(message))
+            QMessageBox.information(self, tr("gui.settings.service_title"), str(message))
 
         def failed(message: str) -> None:
-            QMessageBox.warning(self, "服务操作失败", message)
+            QMessageBox.warning(self, tr("gui.settings.service_failed"), message)
 
         if action == "install":
             task = lambda: self._cli.service_install(enable=True)  # noqa: E731
@@ -334,7 +342,9 @@ class SettingsDialog(QDialog):
         sunset = self._sunset_edit.time().toString("HH:mm")
 
         if mode == "schedule" and sunrise == sunset:
-            QMessageBox.warning(self, "时间无效", "日出与日落时间不能相同。")
+            QMessageBox.warning(
+                self, tr("gui.settings.invalid_time_title"), tr("gui.settings.invalid_time_body")
+            )
             return
 
         command_text = self._command_edit.text().strip()
@@ -358,7 +368,9 @@ class SettingsDialog(QDialog):
         try:
             path = backend.save_config(cfg)
         except OSError as exc:
-            QMessageBox.critical(self, "保存失败", f"写入配置失败：{exc}")
+            QMessageBox.critical(
+                self, tr("gui.settings.save_failed_title"), tr("gui.settings.save_failed_body", error=exc)
+            )
             return
 
         def notify_daemon() -> str:
@@ -372,8 +384,8 @@ class SettingsDialog(QDialog):
             self.config_saved.emit()
             QMessageBox.information(
                 self,
-                "已保存",
-                f"配置已写入 {path}\n守护进程已重新加载。",
+                tr("gui.settings.saved_title"),
+                tr("gui.settings.saved_body", path=path),
             )
             self.accept()
 
@@ -420,13 +432,13 @@ class SettingsDialog(QDialog):
         super().done(result)
 
     def _default_error(self, message: str) -> None:
-        QMessageBox.warning(self, "操作失败", message)
+        QMessageBox.warning(self, tr("gui.error.title"), message)
 
 
 class LogDialog(QDialog):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("ddw.service 日志")
+        self.setWindowTitle(tr("gui.log.title"))
         self.resize(760, 520)
 
         layout = QVBoxLayout(self)
@@ -435,11 +447,11 @@ class LogDialog(QDialog):
         layout.addWidget(self._view, 1)
 
         row = QHBoxLayout()
-        refresh = QPushButton("刷新")
+        refresh = QPushButton(tr("gui.log.refresh"))
         refresh.clicked.connect(self._load)
         row.addWidget(refresh)
         row.addStretch(1)
-        close = QPushButton("关闭")
+        close = QPushButton(tr("gui.common.close"))
         close.clicked.connect(self.accept)
         row.addWidget(close)
         layout.addLayout(row)

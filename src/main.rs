@@ -1,5 +1,6 @@
 mod config;
 mod daemon;
+mod i18n;
 mod locate;
 mod scheduler;
 mod service;
@@ -124,6 +125,7 @@ struct InfoPayload {
 }
 
 fn main() -> Result<()> {
+    i18n::init();
     let cli = Cli::parse();
 
     match cli.command {
@@ -136,9 +138,9 @@ fn main() -> Result<()> {
         Commands::Daemon => daemon::run_daemon(),
         Commands::Reload => {
             if daemon::notify_reload() {
-                println!("Sent reload signal (SIGHUP) to running ddw daemon.");
+                println!("{}", i18n::t("cli.reload.sent"));
             } else {
-                println!("No running ddw daemon found.");
+                println!("{}", i18n::t("cli.reload.no_daemon"));
             }
             Ok(())
         }
@@ -149,7 +151,10 @@ fn main() -> Result<()> {
         Commands::Service { action } => cmd_service(action),
         Commands::ClearCache => {
             let count = theme::clear_cache()?;
-            println!("Cleared {count} cached theme entries.");
+            println!(
+                "{}",
+                i18n::t_args("cli.cache.cleared", &[("count", &count.to_string())])
+            );
             Ok(())
         }
         Commands::Gui => cmd_gui(),
@@ -162,10 +167,15 @@ fn cmd_set(path: PathBuf, no_apply: bool) -> Result<()> {
     cfg.theme_path = Some(loaded.source_path.clone());
     let cfg_path = cfg.save()?;
     println!(
-        "Saved theme '{}' ({}) to {}",
-        loaded.name,
-        loaded.source_path.display(),
-        cfg_path.display()
+        "{}",
+        i18n::t_args(
+            "cli.set.saved",
+            &[
+                ("name", &loaded.name),
+                ("source", &loaded.source_path.display().to_string()),
+                ("config", &cfg_path.display().to_string()),
+            ]
+        )
     );
 
     if !no_apply {
@@ -174,18 +184,26 @@ fn cmd_set(path: PathBuf, no_apply: bool) -> Result<()> {
         let targets = ApplyTargets::all_enabled(&cfg.wallpaper);
         let report = setter::apply_wallpaper(&decision.image_path, &cfg.wallpaper, targets, false)?;
         println!(
-            "Applied [{}] {} (next switch: {})",
-            decision.segment.label_zh(),
-            decision.image_filename,
-            decision.next_update.format("%Y-%m-%d %H:%M:%S")
+            "{}",
+            i18n::t_args(
+                "cli.set.applied",
+                &[
+                    ("segment", i18n::t(decision.segment.label_key())),
+                    ("file", &decision.image_filename),
+                    (
+                        "next",
+                        &decision.next_update.format("%Y-%m-%d %H:%M:%S").to_string()
+                    ),
+                ]
+            )
         );
         for w in report.warnings {
-            eprintln!("Warning: {w}");
+            eprintln!("{}", i18n::t_args("cli.warn.prefix", &[("msg", &w)]));
         }
     }
 
     if daemon::notify_reload() {
-        println!("Notified running ddw daemon to reload.");
+        println!("{}", i18n::t("cli.set.notified"));
     }
 
     Ok(())
@@ -195,22 +213,32 @@ fn cmd_set_paused(paused: bool) -> Result<()> {
     let mut cfg = Config::load()?;
     if cfg.paused == paused {
         println!(
-            "Automatic switching is already {}.",
-            if paused { "paused" } else { "running" }
+            "{}",
+            if paused {
+                i18n::t("cli.pause.already_paused")
+            } else {
+                i18n::t("cli.pause.already_running")
+            }
         );
         return Ok(());
     }
     cfg.paused = paused;
     let path = cfg.save()?;
     println!(
-        "Automatic switching {} (saved to {}).",
-        if paused { "paused" } else { "resumed" },
-        path.display()
+        "{}",
+        i18n::t_args(
+            if paused {
+                "cli.pause.paused"
+            } else {
+                "cli.pause.resumed"
+            },
+            &[("config", &path.display().to_string())]
+        )
     );
     if daemon::notify_reload() {
-        println!("Notified running ddw daemon.");
+        println!("{}", i18n::t("cli.pause.notified"));
     } else {
-        println!("No running ddw daemon; the setting applies on next start.");
+        println!("{}", i18n::t("cli.pause.no_daemon"));
     }
     Ok(())
 }
@@ -237,15 +265,20 @@ fn cmd_apply(desktop_only: bool, lock_only: bool, login_only: bool) -> Result<()
 
     let report = setter::apply_wallpaper(&decision.image_path, &cfg.wallpaper, targets, false)?;
     println!(
-        "Applied [{}] {} (desktop={}, lock={}, login={})",
-        decision.segment.label_zh(),
-        decision.image_filename,
-        report.desktop_applied,
-        report.lock_applied,
-        report.login_applied
+        "{}",
+        i18n::t_args(
+            "cli.apply.applied",
+            &[
+                ("segment", i18n::t(decision.segment.label_key())),
+                ("file", &decision.image_filename),
+                ("desktop", &report.desktop_applied.to_string()),
+                ("lock", &report.lock_applied.to_string()),
+                ("login", &report.login_applied.to_string()),
+            ]
+        )
     );
     for w in report.warnings {
-        eprintln!("Warning: {w}");
+        eprintln!("{}", i18n::t_args("cli.warn.prefix", &[("msg", &w)]));
     }
     Ok(())
 }
@@ -293,44 +326,79 @@ fn cmd_info(path: Option<PathBuf>, date: Option<String>, json: bool) -> Result<(
     }
 
     println!(
-        "Theme:   {} ({})",
-        loaded.name,
-        loaded.source_path.display()
+        "{}",
+        i18n::t_args(
+            "cli.info.theme",
+            &[
+                ("name", &loaded.name),
+                ("path", &loaded.source_path.display().to_string()),
+            ]
+        )
     );
     if let Some(credits) = &loaded.config.image_credits {
-        println!("Credits: {credits}");
+        println!(
+            "{}",
+            i18n::t_args("cli.info.credits", &[("credits", credits)])
+        );
     }
     println!(
-        "Mode:    {:?} | Lat: {:.4}, Lon: {:.4} | Date: {}",
-        cfg.mode, cfg.location.latitude, cfg.location.longitude, target_date
+        "{}",
+        i18n::t_args(
+            "cli.info.mode",
+            &[
+                ("mode", i18n::t(cfg.mode.label_key())),
+                ("lat", &format!("{:.4}", cfg.location.latitude)),
+                ("lon", &format!("{:.4}", cfg.location.longitude)),
+                ("date", &target_date.to_string()),
+            ]
+        )
     );
     println!(
-        "Solar:   Dawn={} Sunrise={} GoldenEnd={} Noon={} GoldenStart={} Sunset={} Dusk={}",
-        fmt_opt_time(solar_today.dawn),
-        fmt_opt_time(solar_today.sunrise),
-        fmt_opt_time(solar_today.golden_hour_end),
-        solar_today.solar_noon.format("%H:%M"),
-        fmt_opt_time(solar_today.golden_hour),
-        fmt_opt_time(solar_today.sunset),
-        fmt_opt_time(solar_today.dusk),
+        "{}",
+        i18n::t_args(
+            "cli.info.solar",
+            &[
+                ("dawn", &fmt_opt_time(solar_today.dawn)),
+                ("sunrise", &fmt_opt_time(solar_today.sunrise)),
+                ("golden_end", &fmt_opt_time(solar_today.golden_hour_end)),
+                ("noon", &solar_today.solar_noon.format("%H:%M").to_string()),
+                ("golden_start", &fmt_opt_time(solar_today.golden_hour)),
+                ("sunset", &fmt_opt_time(solar_today.sunset)),
+                ("dusk", &fmt_opt_time(solar_today.dusk)),
+            ]
+        )
     );
     println!(
-        "Current: [{}] {} -> next switch at {}",
-        current.segment.label_zh(),
-        current.image_filename,
-        current.next_update.format("%Y-%m-%d %H:%M:%S")
+        "{}",
+        i18n::t_args(
+            "cli.info.current",
+            &[
+                ("segment", i18n::t(current.segment.label_key())),
+                ("file", &current.image_filename),
+                (
+                    "next",
+                    &current.next_update.format("%Y-%m-%d %H:%M:%S").to_string()
+                ),
+            ]
+        )
     );
-    println!("\n24-hour Schedule:");
+    println!();
+    println!("{}", i18n::t("cli.info.schedule_header"));
     for entry in &timeline {
         let mark = if entry.is_current { "=>" } else { "  " };
         println!(
-            "{} {:<4} {} ~ {}  (id={:>2}) {}",
-            mark,
-            entry.segment.label_zh(),
-            entry.start.format("%m-%d %H:%M"),
-            entry.end.format("%m-%d %H:%M"),
-            entry.image_id,
-            entry.image_filename
+            "{}",
+            i18n::t_args(
+                "cli.info.schedule_row",
+                &[
+                    ("mark", mark),
+                    ("segment", i18n::t(entry.segment.label_key())),
+                    ("start", &entry.start.format("%m-%d %H:%M").to_string()),
+                    ("end", &entry.end.format("%m-%d %H:%M").to_string()),
+                    ("id", &format!("{:>2}", entry.image_id)),
+                    ("file", &entry.image_filename),
+                ]
+            )
         );
     }
 
@@ -355,15 +423,34 @@ fn cmd_locate(save: bool, json: bool) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&loc)?);
     } else {
         println!(
-            "Location ({}): {:.4}, {:.4} ({}, {})",
-            loc.source,
-            loc.latitude,
-            loc.longitude,
-            loc.city.as_deref().unwrap_or("Unknown"),
-            loc.country.as_deref().unwrap_or("Unknown")
+            "{}",
+            i18n::t_args(
+                "cli.locate.location",
+                &[
+                    ("source", &loc.source),
+                    ("lat", &format!("{:.4}", loc.latitude)),
+                    ("lon", &format!("{:.4}", loc.longitude)),
+                    (
+                        "city",
+                        loc.city.as_deref().unwrap_or(i18n::t("cli.locate.unknown"))
+                    ),
+                    (
+                        "country",
+                        loc.country
+                            .as_deref()
+                            .unwrap_or(i18n::t("cli.locate.unknown"))
+                    ),
+                ]
+            )
         );
         if save {
-            println!("Saved coordinates to {}", config::config_path()?.display());
+            println!(
+                "{}",
+                i18n::t_args(
+                    "cli.locate.saved",
+                    &[("path", &config::config_path()?.display().to_string())]
+                )
+            );
         }
     }
     Ok(())
@@ -373,20 +460,35 @@ fn cmd_service(action: ServiceAction) -> Result<()> {
     match action {
         ServiceAction::Install { enable } => {
             let path = service::install_user_service(enable)?;
-            println!("Installed systemd user service at {}", path.display());
+            println!(
+                "{}",
+                i18n::t_args(
+                    "cli.service.installed",
+                    &[("path", &path.display().to_string())]
+                )
+            );
             if enable {
-                println!("Enabled and started {}.", service::SERVICE_NAME);
+                println!(
+                    "{}",
+                    i18n::t_args("cli.service.enabled", &[("unit", service::SERVICE_NAME)])
+                );
             } else {
                 println!(
-                    "Run `systemctl --user enable --now {}` to start it.",
-                    service::SERVICE_NAME
+                    "{}",
+                    i18n::t_args("cli.service.hint", &[("unit", service::SERVICE_NAME)])
                 );
             }
             Ok(())
         }
         ServiceAction::Uninstall => {
             service::uninstall_user_service()?;
-            println!("Uninstalled {}.", service::SERVICE_NAME);
+            println!(
+                "{}",
+                i18n::t_args(
+                    "cli.service.uninstalled",
+                    &[("unit", service::SERVICE_NAME)]
+                )
+            );
             Ok(())
         }
         ServiceAction::PrintLoginSetup => {
@@ -437,6 +539,9 @@ fn spawn_gui(program: &Path) -> Result<()> {
         .stdin(Stdio::null())
         .spawn()
         .with_context(|| format!("failed to launch {}", program.display()))?;
-    println!("Launched ddw-gui (pid={}).", child.id());
+    println!(
+        "{}",
+        i18n::t_args("cli.gui.launched", &[("pid", &child.id().to_string())])
+    );
     Ok(())
 }

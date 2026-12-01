@@ -29,6 +29,7 @@ from .backend import (
     is_valid_theme_source,
     themes_library_dir,
 )
+from .i18n import tr
 
 
 class ImportThemeDialog(QDialog):
@@ -41,47 +42,45 @@ class ImportThemeDialog(QDialog):
         prefer_directory: bool = False,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("导入动态壁纸主题")
+        self.setWindowTitle(tr("gui.import.title"))
         self.setMinimumWidth(520)
 
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
 
-        desc = QLabel(
-            "选择 WinDynamicDesktop 格式的 <b>.ddw</b> 压缩包，或已解压的主题目录（含 <code>theme.json</code>\n或与主题同名的 <code>.json</code> 描述文件）。"
-        )
+        desc = QLabel(tr("gui.import.description"))
         desc.setWordWrap(True)
         layout.addWidget(desc)
 
         path_row = QHBoxLayout()
         self._path_edit = QLineEdit()
-        self._path_edit.setPlaceholderText("选择 .ddw 文件或主题目录路径…")
+        self._path_edit.setPlaceholderText(tr("gui.import.path_placeholder"))
         if initial_path is not None:
             self._path_edit.setText(str(initial_path))
         path_row.addWidget(self._path_edit, 1)
 
-        btn_file = QPushButton("选择 .ddw 文件…")
+        btn_file = QPushButton(tr("gui.import.choose_file"))
         btn_file.clicked.connect(self._browse_file)
         path_row.addWidget(btn_file)
 
-        btn_dir = QPushButton("选择目录…")
+        btn_dir = QPushButton(tr("gui.import.choose_dir"))
         btn_dir.clicked.connect(self._browse_dir)
         path_row.addWidget(btn_dir)
         layout.addLayout(path_row)
 
-        self._copy_cb = QCheckBox(f"复制到主题库（{themes_library_dir()}）")
+        self._copy_cb = QCheckBox(tr("gui.import.copy_to_library", path=themes_library_dir()))
         self._copy_cb.setChecked(True)
         layout.addWidget(self._copy_cb)
 
-        self._apply_cb = QCheckBox("导入后立即设为当前主题并应用壁纸")
+        self._apply_cb = QCheckBox(tr("gui.import.apply_after"))
         self._apply_cb.setChecked(True)
         layout.addWidget(self._apply_cb)
 
         self._buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
-        self._buttons.button(QDialogButtonBox.StandardButton.Ok).setText("导入")
-        self._buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        self._buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("gui.common.import"))
+        self._buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("gui.common.cancel"))
         self._buttons.accepted.connect(self._validate_and_accept)
         self._buttons.rejected.connect(self.reject)
         layout.addWidget(self._buttons)
@@ -96,9 +95,9 @@ class ImportThemeDialog(QDialog):
         start_dir = str(Path.home())
         file_path, _ = QFileDialog.getOpenFileName(
             self,
-            "选择 .ddw 主题文件",
+            tr("gui.import.file_dialog_title"),
             start_dir,
-            "Dynamic Wallpaper Themes (*.ddw);;All Files (*)",
+            tr("gui.import.file_filter"),
         )
         if file_path:
             self._path_edit.setText(file_path)
@@ -106,7 +105,7 @@ class ImportThemeDialog(QDialog):
     def _browse_dir(self) -> None:
         dir_path = QFileDialog.getExistingDirectory(
             self,
-            "选择主题目录（含主题描述 JSON）",
+            tr("gui.import.dir_dialog_title"),
             str(Path.home()),
         )
         if dir_path:
@@ -115,17 +114,21 @@ class ImportThemeDialog(QDialog):
     def _validate_and_accept(self) -> None:
         raw = self._path_edit.text().strip()
         if not raw:
-            QMessageBox.warning(self, "路径为空", "请先选择一个 .ddw 文件或主题目录。")
+            QMessageBox.warning(
+                self, tr("gui.import.empty_title"), tr("gui.import.empty_body")
+            )
             return
         path = Path(raw).expanduser()
         if not path.exists():
-            QMessageBox.warning(self, "路径不存在", f"未找到指定路径：\n{path}")
+            QMessageBox.warning(
+                self, tr("gui.import.missing_title"), tr("gui.import.missing_body", path=path)
+            )
             return
         if not is_valid_theme_source(path):
             QMessageBox.warning(
                 self,
-                "无效的主题",
-                "所选路径既不是 .ddw 压缩包，也不是包含主题描述 JSON 的目录。",
+                tr("gui.import.invalid_title"),
+                tr("gui.import.invalid_body"),
             )
             return
         self.accept()
@@ -157,7 +160,7 @@ class LoginSetupDialog(QDialog):
         self._login_path = login_wallpaper_path
         self._worker: WorkerTask | None = None
 
-        self.setWindowTitle("Plasma 登录界面壁纸一次性初始化")
+        self.setWindowTitle(tr("gui.login.title"))
         self.resize(740, 520)
 
         layout = QVBoxLayout(self)
@@ -165,46 +168,49 @@ class LoginSetupDialog(QDialog):
 
         initialized = is_login_sync_initialized(login_wallpaper_path)
         status_color = "#16a34a" if initialized else "#d97706"
+        login_parent = Path(login_wallpaper_path).parent
         status_text = (
-            f"状态：已初始化（当前用户可写入 {Path(login_wallpaper_path).parent}）"
+            tr("gui.login.status_ready", path=login_parent)
             if initialized
-            else f"状态：尚未初始化（目录 {Path(login_wallpaper_path).parent} 尚不可写）"
+            else tr("gui.login.status_pending", path=login_parent)
         )
         self._status_lbl = QLabel(status_text)
         self._status_lbl.setStyleSheet(f"font-weight: 600; color: {status_color};")
         layout.addWidget(self._status_lbl)
 
-        intro = QLabel(
-            "Plasma Login Manager 需要将 <code>/etc/plasmalogin.conf</code> 指向一个固定共享路径，"
-            "并在终端以 <code>sudo</code> 执行一次下方脚本。初始化完成后，日常壁纸切换无需任何 root 权限。"
-        )
+        intro = QLabel(tr("gui.login.intro"))
         intro.setWordWrap(True)
         layout.addWidget(intro)
+
+        notice = QLabel(tr("gui.login.script_notice"))
+        notice.setWordWrap(True)
+        notice.setStyleSheet("color: palette(placeholder-text); font-size: 11px;")
+        layout.addWidget(notice)
 
         self._editor = QPlainTextEdit()
         self._editor.setReadOnly(True)
         fixed_font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         fixed_font.setPointSize(9)
         self._editor.setFont(fixed_font)
-        self._editor.setPlainText("正在生成初始化脚本…")
+        self._editor.setPlainText(tr("gui.login.generating"))
         layout.addWidget(self._editor, 1)
 
         btn_row = QHBoxLayout()
-        self._copy_btn = QPushButton("复制脚本")
+        self._copy_btn = QPushButton(tr("gui.login.copy_script"))
         self._copy_btn.clicked.connect(self._copy_script)
         btn_row.addWidget(self._copy_btn)
 
-        self._save_btn = QPushButton("保存为 .sh 文件…")
+        self._save_btn = QPushButton(tr("gui.login.save_script"))
         self._save_btn.clicked.connect(self._save_script)
         btn_row.addWidget(self._save_btn)
 
-        self._refresh_btn = QPushButton("重新生成")
+        self._refresh_btn = QPushButton(tr("gui.login.regenerate"))
         self._refresh_btn.clicked.connect(self._load_script)
         btn_row.addWidget(self._refresh_btn)
 
         btn_row.addStretch(1)
 
-        close_btn = QPushButton("关闭")
+        close_btn = QPushButton(tr("gui.common.close"))
         close_btn.clicked.connect(self.accept)
         btn_row.addWidget(close_btn)
         layout.addLayout(btn_row)
@@ -215,7 +221,7 @@ class LoginSetupDialog(QDialog):
         self._copy_btn.setEnabled(False)
         self._save_btn.setEnabled(False)
         self._refresh_btn.setEnabled(False)
-        self._editor.setPlainText("正在调用 ddw service print-login-setup …")
+        self._editor.setPlainText(tr("gui.login.generating_busy"))
 
         worker = WorkerTask(self._cli.print_login_setup, self)
         worker.finished_ok.connect(self._on_loaded)
@@ -246,22 +252,22 @@ class LoginSetupDialog(QDialog):
 
     def _on_failed(self, err: str) -> None:
         self._worker = None
-        self._editor.setPlainText(f"生成脚本失败：\n{err}")
+        self._editor.setPlainText(tr("gui.login.generate_failed", error=err))
         self._refresh_btn.setEnabled(True)
 
     def _copy_script(self) -> None:
         clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(self._editor.toPlainText())
-            self._copy_btn.setText("已复制到剪贴板")
+            self._copy_btn.setText(tr("gui.login.copied"))
             self._copy_btn.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _save_script(self) -> None:
         target, _ = QFileDialog.getSaveFileName(
             self,
-            "保存登录界面初始化脚本",
+            tr("gui.login.save_dialog_title"),
             str(Path.home() / "ddw-login-setup.sh"),
-            "Shell Script (*.sh);;All Files (*)",
+            tr("gui.login.save_filter"),
         )
         if not target:
             return
@@ -271,8 +277,10 @@ class LoginSetupDialog(QDialog):
             out.chmod(0o755)
             QMessageBox.information(
                 self,
-                "保存成功",
-                f"已保存至：\n{out}\n\n请在终端运行：\nbash \"{out}\"",
+                tr("gui.login.saved_title"),
+                tr("gui.login.saved_body", path=out),
             )
         except OSError as exc:
-            QMessageBox.critical(self, "保存失败", f"写入脚本失败：{exc}")
+            QMessageBox.critical(
+                self, tr("gui.login.save_failed_title"), tr("gui.login.save_failed_body", error=exc)
+            )

@@ -145,14 +145,19 @@ info "安装到 $PREFIX"
 run install -d "$BIN_DIR" "$LIB_DIR" "$APP_DIR" "$ICON_DIR"
 run install -Dm755 "$SOURCE_BIN" "$BIN_DIR/ddw"
 
-# GUI 源码（排除 __pycache__）
+# GUI 源码与词表（只匹配 *.py / *.json，天然排除 __pycache__）
 if [[ $DRY_RUN -eq 1 ]]; then
   printf '  [dry-run] copy %s/gui/*.py -> %s/gui/\n' "$SCRIPT_DIR" "$LIB_DIR"
+  printf '  [dry-run] copy %s/locales/*.json -> %s/locales/\n' "$SCRIPT_DIR" "$LIB_DIR"
 else
-  install -d "$LIB_DIR/gui"
+  install -d "$LIB_DIR/gui" "$LIB_DIR/locales"
   for source in "$SCRIPT_DIR"/gui/*.py; do
     install -Dm644 "$source" "$LIB_DIR/gui/$(basename "$source")"
   done
+  for source in "$SCRIPT_DIR"/locales/*.json; do
+    install -Dm644 "$source" "$LIB_DIR/locales/$(basename "$source")"
+  done
+  [[ -f "$LIB_DIR/locales/en.json" ]] || die "词表未安装到 $LIB_DIR/locales"
 fi
 
 # 启动器：解释器锁定为系统 Python —— PATH 上的 python3 未必带 PyQt6

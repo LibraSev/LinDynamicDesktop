@@ -32,6 +32,8 @@ from PyQt6.QtWidgets import (
 from . import backend, imagecache, themeindex
 from .backend import DdwCli, ThemeEntry, WorkerTask
 from .dialogs import ImportThemeDialog, LoginSetupDialog
+from .i18n import locale as i18n_locale
+from .i18n import tr
 from .settings_dialog import LogDialog, SettingsDialog
 from .tray import TrayController
 from .widgets import (
@@ -75,7 +77,7 @@ class MainWindow(QMainWindow):
         self._self_test: dict[str, Any] | None = None
         self._stall_watch: dict[str, float] | None = None
 
-        self.setWindowTitle("LinDynamicDesktop 动态桌面")
+        self.setWindowTitle(tr("gui.window.title"))
         self.setWindowIcon(create_app_icon())
         self.setMinimumSize(1024, 640)
         self.resize(1180, 780)
@@ -99,7 +101,7 @@ class MainWindow(QMainWindow):
             self._tray.quit_requested.connect(self._quit)
         else:
             self._tray = None
-            self._status_note.setText("未检测到系统托盘，关闭窗口将退出程序")
+            self._status_note.setText(tr("gui.status.no_tray"))
 
         self._tick_timer = QTimer(self)
         self._tick_timer.setInterval(1000)
@@ -133,7 +135,7 @@ class MainWindow(QMainWindow):
         self._status_note.setStyleSheet("color: palette(placeholder-text); font-size: 11px;")
         self.statusBar().addWidget(self._status_note, 1)
 
-        self._daemon_label = QLabel("守护进程：检查中…")
+        self._daemon_label = QLabel(tr("gui.status.daemon_checking"))
         self._service_label = QLabel("")
         self._countdown_label = QLabel("")
         self._paused_label = QLabel("")
@@ -155,7 +157,7 @@ class MainWindow(QMainWindow):
         layout.setSpacing(6)
 
         self._search = QLineEdit()
-        self._search.setPlaceholderText("搜索主题…")
+        self._search.setPlaceholderText(tr("gui.search.placeholder"))
         self._search.setClearButtonEnabled(True)
         self._search.textChanged.connect(self._filter_themes)
         layout.addWidget(self._search)
@@ -168,9 +170,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._theme_list, 1)
 
         buttons = QHBoxLayout()
-        import_btn = QPushButton("导入主题…")
+        import_btn = QPushButton(tr("gui.action.import"))
         import_btn.clicked.connect(self._import_theme)
-        remove_btn = QPushButton("移除")
+        remove_btn = QPushButton(tr("gui.action.remove"))
         remove_btn.clicked.connect(self._remove_selected_theme)
         buttons.addWidget(import_btn)
         buttons.addWidget(remove_btn)
@@ -191,21 +193,21 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._preview, 1)
 
         info_row = QHBoxLayout()
-        self._info_label = QLabel("请选择一个主题")
+        self._info_label = QLabel(tr("gui.info.select_theme"))
         self._info_label.setStyleSheet("font-weight: 600;")
         info_row.addWidget(self._info_label, 1)
 
-        self._apply_btn = QPushButton("立即应用当前时段")
+        self._apply_btn = QPushButton(tr("gui.action.apply_now"))
         self._apply_btn.clicked.connect(self._apply_now)
         info_row.addWidget(self._apply_btn)
 
-        self._set_btn = QPushButton("设为当前壁纸")
+        self._set_btn = QPushButton(tr("gui.action.set_wallpaper"))
         self._set_btn.setDefault(True)
         self._set_btn.clicked.connect(self._activate_selected)
         info_row.addWidget(self._set_btn)
         layout.addLayout(info_row)
 
-        hint = QLabel("点击下方时间线只预览，不会改动桌面壁纸。")
+        hint = QLabel(tr("gui.hint.timeline_preview"))
         hint.setStyleSheet("color: palette(placeholder-text); font-size: 11px;")
         layout.addWidget(hint)
 
@@ -217,32 +219,36 @@ class MainWindow(QMainWindow):
     def _build_menus(self) -> None:
         menubar = self.menuBar()
 
-        file_menu = menubar.addMenu("文件(&F)")
-        self._add_action(file_menu, "导入主题…", QKeySequence.StandardKey.Open, self._import_theme)
-        self._add_action(file_menu, "重新扫描", QKeySequence("F5"), self._reload_themes)
+        file_menu = menubar.addMenu(tr("gui.menu.file"))
+        self._add_action(file_menu, tr("gui.action.import"), QKeySequence.StandardKey.Open, self._import_theme)
+        self._add_action(file_menu, tr("gui.action.rescan"), QKeySequence("F5"), self._reload_themes)
         file_menu.addSeparator()
-        self._add_action(file_menu, "退出", QKeySequence.StandardKey.Quit, self._quit)
+        self._add_action(file_menu, tr("gui.action.quit"), QKeySequence.StandardKey.Quit, self._quit)
 
-        theme_menu = menubar.addMenu("主题(&T)")
-        self._add_action(theme_menu, "设为当前壁纸", QKeySequence("Return"), self._activate_selected)
-        self._add_action(theme_menu, "立即应用当前时段", QKeySequence("Ctrl+Return"), self._apply_now)
-        self._add_action(theme_menu, "在文件管理器中显示", None, self._reveal_selected)
-        self._add_action(theme_menu, "重新加载预览", None, self._reload_selected_preview)
+        theme_menu = menubar.addMenu(tr("gui.menu.theme"))
+        self._add_action(
+            theme_menu, tr("gui.action.set_wallpaper"), QKeySequence("Return"), self._activate_selected
+        )
+        self._add_action(
+            theme_menu, tr("gui.action.apply_now"), QKeySequence("Ctrl+Return"), self._apply_now
+        )
+        self._add_action(theme_menu, tr("gui.action.reveal"), None, self._reveal_selected)
+        self._add_action(theme_menu, tr("gui.action.reload_preview"), None, self._reload_selected_preview)
         theme_menu.addSeparator()
-        self._add_action(theme_menu, "从主题库移除", None, self._remove_selected_theme)
+        self._add_action(theme_menu, tr("gui.action.remove_from_library"), None, self._remove_selected_theme)
 
-        service_menu = menubar.addMenu("服务(&S)")
-        self._add_action(service_menu, "安装并启用", None, lambda: self._service_install())
-        self._add_action(service_menu, "启动", None, lambda: self._service_action("start"))
-        self._add_action(service_menu, "重启", None, lambda: self._service_action("restart"))
-        self._add_action(service_menu, "停止", None, lambda: self._service_action("stop"))
+        service_menu = menubar.addMenu(tr("gui.menu.service"))
+        self._add_action(service_menu, tr("gui.action.install_enable"), None, lambda: self._service_install())
+        self._add_action(service_menu, tr("gui.action.start"), None, lambda: self._service_action("start"))
+        self._add_action(service_menu, tr("gui.action.restart"), None, lambda: self._service_action("restart"))
+        self._add_action(service_menu, tr("gui.action.stop"), None, lambda: self._service_action("stop"))
         service_menu.addSeparator()
-        self._add_action(service_menu, "查看日志…", None, self._show_logs)
-        self._add_action(service_menu, "登录界面初始化…", None, self._open_login_setup)
-        self._add_action(service_menu, "设置…", QKeySequence("Ctrl+,"), self._open_settings)
+        self._add_action(service_menu, tr("gui.action.view_logs"), None, self._show_logs)
+        self._add_action(service_menu, tr("gui.action.login_setup"), None, self._open_login_setup)
+        self._add_action(service_menu, tr("gui.action.settings"), QKeySequence("Ctrl+,"), self._open_settings)
 
-        help_menu = menubar.addMenu("帮助(&H)")
-        self._add_action(help_menu, "关于", None, self._show_about)
+        help_menu = menubar.addMenu(tr("gui.menu.help"))
+        self._add_action(help_menu, tr("gui.action.about"), None, self._show_about)
 
     def _add_action(self, menu, text: str, shortcut, slot) -> QAction:
         action = QAction(text, self)
@@ -360,7 +366,7 @@ class MainWindow(QMainWindow):
             self._apply_info(entry, cached, token)
             return
 
-        self._info_label.setText(f"正在读取 {entry.label} …")
+        self._info_label.setText(tr("gui.status.reading", label=entry.label))
         path = entry.path
         self._run(
             lambda: self._cli.info(path),
@@ -417,11 +423,11 @@ class MainWindow(QMainWindow):
     def _on_info_failed(self, entry: ThemeEntry, message: str, token: int) -> None:
         if token != self._info_token:
             return
-        entry.error = message.splitlines()[0] if message else "解析失败"
+        entry.error = message.splitlines()[0] if message else tr("gui.error.parse_failed")
         widget = self._item_widgets.get(str(entry.path))
         if widget is not None:
             widget.update_entry(entry)
-        self._info_label.setText(f"{entry.label}：无法解析")
+        self._info_label.setText(tr("gui.info.unparsable", label=entry.label))
         self._preview.set_preview(None, None, "")
         self._solar_bar.update_solar(None)
         self._timeline.set_timeline([])
@@ -429,14 +435,21 @@ class MainWindow(QMainWindow):
     def _update_info_label(self, entry: ThemeEntry, payload: dict[str, Any]) -> None:
         current = payload.get("current") or {}
         segment = str(current.get("segment", ""))
-        from .widgets import SEGMENT_META
+        from .widgets import segment_label
 
-        seg_label = SEGMENT_META.get(segment, (segment, ""))[0]
+        seg_label = segment_label(segment)
         index = int(current.get("slice_index", 0)) + 1
         count = int(current.get("slice_count", 0))
         filename = current.get("image_filename", "")
         self._info_label.setText(
-            f"{entry.label} · {seg_label} · 第 {index}/{count} 张 · {filename}"
+            tr(
+                "gui.info.line",
+                label=entry.label,
+                segment=seg_label,
+                index=index,
+                count=count,
+                file=filename,
+            )
         )
 
     def _decode_timeline_thumbnails(self) -> None:
@@ -531,10 +544,10 @@ class MainWindow(QMainWindow):
 
     def _set_active(self, entry: ThemeEntry) -> None:
         if entry.error:
-            QMessageBox.warning(self, "无法设为当前壁纸", entry.error)
+            QMessageBox.warning(self, tr("gui.error.cannot_set"), entry.error)
             return
 
-        self._status_note.setText(f"正在应用 {entry.label} …")
+        self._status_note.setText(tr("gui.status.applying", label=entry.label))
         path = entry.path
         self._run(
             lambda: self._cli.set_theme(path),
@@ -545,7 +558,7 @@ class MainWindow(QMainWindow):
     def _on_active_changed(self, entry: ThemeEntry, message: object) -> None:
         for item in self._entries:
             item.is_active = item.path == entry.path
-        self._status_note.setText(str(message).strip().splitlines()[0] if message else "已应用")
+        self._status_note.setText(tr("gui.status.applied", label=entry.label))
         self._refresh_active_async()
         if self._tray is not None:
             self._tray.rebuild_theme_menu(self._entries)
@@ -556,7 +569,7 @@ class MainWindow(QMainWindow):
                 widget.update_entry(candidate)
 
     def _apply_now(self) -> None:
-        self._status_note.setText("正在应用当前时段…")
+        self._status_note.setText(tr("gui.status.applying_now"))
         self._run(
             lambda: self._cli.apply(),
             lambda message: self._on_applied(message),
@@ -564,8 +577,7 @@ class MainWindow(QMainWindow):
         )
 
     def _on_applied(self, message: object) -> None:
-        text = str(message).strip()
-        self._status_note.setText(text.splitlines()[0] if text else "已应用")
+        self._status_note.setText(tr("gui.status.applied_now"))
         self._refresh_active_async()
 
     def _refresh_active_async(self) -> None:
@@ -575,7 +587,7 @@ class MainWindow(QMainWindow):
             cfg = backend.load_config()
             path = Path(cfg.theme_path) if cfg.theme_path else None
         if path is None:
-            self._daemon_label.setText("未配置主题")
+            self._daemon_label.setText(tr("gui.status.no_theme"))
             return
 
         def work() -> dict[str, Any]:
@@ -594,7 +606,7 @@ class MainWindow(QMainWindow):
                 f'{int(current.get("slice_index", 0)) + 1}/{int(current.get("slice_count", 0))}',
                 _short_time(current.get("next_update")),
             )
-        self._paused_label.setText("已暂停自动切换" if payload.get("paused") else "")
+        self._paused_label.setText(tr("gui.status.paused") if payload.get("paused") else "")
         if self._tray is not None:
             self._tray.set_paused(bool(payload.get("paused")))
         self._tick()
@@ -608,12 +620,14 @@ class MainWindow(QMainWindow):
                 return ""
 
         def done(_message: object) -> None:
-            self._paused_label.setText("已暂停自动切换" if paused else "")
-            self._status_note.setText("已暂停自动切换" if paused else "已恢复自动切换")
+            self._paused_label.setText(tr("gui.status.paused") if paused else "")
+            self._status_note.setText(
+                tr("gui.status.paused") if paused else tr("gui.status.resumed")
+            )
             if self._tray is not None:
                 self._tray.set_paused(paused)
             if paused and not backend.query_service_status().pid_is_ddw:
-                self._status_note.setText("已暂停；但守护进程当前未运行，恢复后才会生效")
+                self._status_note.setText(tr("gui.status.paused_no_daemon"))
 
         self._run(work, done, self._show_error)
 
@@ -634,7 +648,7 @@ class MainWindow(QMainWindow):
 
         def done(result: tuple[Path, str]) -> None:
             dest, message = result
-            self._status_note.setText(f"已导入 {dest.name}")
+            self._status_note.setText(tr("gui.status.imported", name=dest.name))
             self._reload_themes()
             for index, entry in enumerate(self._entries):
                 if entry.path == dest or entry.path.resolve() == dest:
@@ -652,15 +666,15 @@ class MainWindow(QMainWindow):
         if not entry.in_library:
             QMessageBox.information(
                 self,
-                "不在主题库",
-                "该主题是从外部路径直接引用的，只能在其原位置删除。",
+                tr("gui.remove.not_in_library_title"),
+                tr("gui.remove.not_in_library_body"),
             )
             return
 
         confirm = QMessageBox.question(
             self,
-            "移除主题",
-            f"确定从主题库删除「{entry.label}」？\n{entry.path}",
+            tr("gui.remove.title"),
+            tr("gui.remove.confirm", label=entry.label, path=entry.path),
         )
         if confirm != QMessageBox.StandardButton.Yes:
             return
@@ -668,11 +682,11 @@ class MainWindow(QMainWindow):
         try:
             backend.remove_library_theme(entry.path)
         except (PermissionError, OSError) as exc:
-            QMessageBox.critical(self, "删除失败", str(exc))
+            QMessageBox.critical(self, tr("gui.remove.failed_title"), str(exc))
             return
 
         imagecache.clear()
-        self._status_note.setText(f"已移除 {entry.label}")
+        self._status_note.setText(tr("gui.status.removed", label=entry.label))
         self._reload_themes()
 
     def _reveal_selected(self) -> None:
@@ -685,14 +699,18 @@ class MainWindow(QMainWindow):
 
     def _on_service_status(self, status: backend.ServiceStatus) -> None:
         if status.pid_is_ddw:
-            self._daemon_label.setText(f"守护进程：运行中 (pid {status.daemon_pid})")
+            self._daemon_label.setText(tr("gui.status.daemon_running", pid=status.daemon_pid))
         elif status.installed:
-            self._daemon_label.setText("守护进程：未运行")
+            self._daemon_label.setText(tr("gui.status.daemon_stopped"))
         else:
-            self._daemon_label.setText("守护进程：未安装服务")
+            self._daemon_label.setText(tr("gui.status.daemon_not_installed"))
         if status.installed:
             self._service_label.setText(
-                f"服务：{status.active_state} / {status.enabled_state}"
+                tr(
+                    "gui.status.service",
+                    active=status.active_state,
+                    enabled=status.enabled_state,
+                )
             )
         else:
             self._service_label.setText("")
@@ -720,7 +738,7 @@ class MainWindow(QMainWindow):
         )
 
     def _after_service(self, message: str) -> None:
-        self._status_note.setText(message.splitlines()[0] if message else "已执行")
+        self._status_note.setText(tr("gui.status.service_done"))
         self._refresh_service_status_async()
 
     def _show_logs(self) -> None:
@@ -732,7 +750,7 @@ class MainWindow(QMainWindow):
         dialog.exec()
 
     def _on_config_saved(self) -> None:
-        self._status_note.setText("设置已保存")
+        self._status_note.setText(tr("gui.status.settings_saved"))
         self._reload_themes()
         self._refresh_active_async()
 
@@ -743,11 +761,8 @@ class MainWindow(QMainWindow):
     def _show_about(self) -> None:
         QMessageBox.about(
             self,
-            "关于 LinDynamicDesktop",
-            "LinDynamicDesktop 动态桌面壁纸\n\n"
-            "按太阳位置把一天切成日出/白天/日落/夜晚，"
-            "在每个时段内按时间轮换 WinDynamicDesktop 主题包的图片，"
-            "并同步到 KDE 桌面、锁屏与登录界面。",
+            tr("gui.about.title"),
+            tr("gui.about.body"),
         )
 
     # ------------------------------------------------------------------
@@ -770,12 +785,16 @@ class MainWindow(QMainWindow):
         now = datetime.now(target.tzinfo) if target.tzinfo else datetime.now()
         remain = int((target - now).total_seconds())
         if remain <= 0:
-            self._countdown_label.setText("正在切换…")
+            self._countdown_label.setText(tr("gui.status.switching"))
             return
         hours, rest = divmod(remain, 3600)
         minutes, _seconds = divmod(rest, 60)
         self._countdown_label.setText(
-            f"下一张 {target.strftime('%H:%M')}（还剩 {hours:02d}:{minutes:02d}）"
+            tr(
+                "gui.status.countdown",
+                time=target.strftime("%H:%M"),
+                remain=f"{hours:02d}:{minutes:02d}",
+            )
         )
 
     # ------------------------------------------------------------------
@@ -827,9 +846,9 @@ class MainWindow(QMainWindow):
             traceback.print_exc()
 
     def _show_error(self, message: str) -> None:
-        text = message.strip() or "未知错误"
+        text = message.strip() or tr("gui.error.unknown")
         self._status_note.setText(text.splitlines()[0])
-        QMessageBox.warning(self, "操作失败", text)
+        QMessageBox.warning(self, tr("gui.error.title"), text)
 
     # ------------------------------------------------------------------
     # 窗口生命周期
@@ -872,7 +891,7 @@ class MainWindow(QMainWindow):
             import os
             import sys
 
-            sys.stderr.write("ddw-gui: 有后台任务未能在 10s 内结束，强制退出\n")
+            sys.stderr.write(tr("gui.error.shutdown_timeout") + "\n")
             sys.stderr.flush()
             sys.stdout.flush()
             os._exit(0)
@@ -885,8 +904,8 @@ class MainWindow(QMainWindow):
             if not already_hinted:
                 self._settings.setValue("hinted_tray", True)
                 self._tray.notify(
-                    "LinDynamicDesktop 仍在后台运行",
-                    "点击托盘图标可重新打开窗口；从托盘菜单选择「退出」可完全退出。",
+                    tr("gui.tray.notify_title"),
+                    tr("gui.tray.notify_body"),
                 )
             return
         self._shutdown()
@@ -961,7 +980,7 @@ class MainWindow(QMainWindow):
         print(
             f"SELFTEST {status} preview={1 if pixmap is not None else 0} "
             f"timeline={slices} tray={tray_available} "
-            f"icon_sizes={icon_sizes} stall_ms={stall:.0f}"
+            f"icon_sizes={icon_sizes} stall_ms={stall:.0f} i18n={i18n_locale()}"
         )
         if stall > 800:
             print(f"SELFTEST WARN main-thread stall {stall:.0f} ms exceeds 800 ms")

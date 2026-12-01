@@ -16,13 +16,19 @@ pub enum DaySegment {
 }
 
 impl DaySegment {
-    pub fn label_zh(self) -> &'static str {
+    /// 词表 key；CLI/GUI 都从这里取显示名。
+    pub fn label_key(self) -> &'static str {
         match self {
-            DaySegment::Sunrise => "日出",
-            DaySegment::Day => "白天",
-            DaySegment::Sunset => "日落",
-            DaySegment::Night => "夜晚",
+            DaySegment::Sunrise => "common.segment.sunrise",
+            DaySegment::Day => "common.segment.day",
+            DaySegment::Sunset => "common.segment.sunset",
+            DaySegment::Night => "common.segment.night",
         }
+    }
+
+    /// 固定英文：daemon 日志需要稳定可 grep，不随界面语言变化。
+    pub fn label_en(self) -> &'static str {
+        crate::i18n::t_en(self.label_key())
     }
 }
 

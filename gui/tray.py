@@ -13,9 +13,10 @@ from PyQt6.QtGui import QAction, QActionGroup, QIcon
 from PyQt6.QtWidgets import QMenu, QSystemTrayIcon
 
 from .backend import ThemeEntry
-from .widgets import SEGMENT_META, create_app_icon
+from .i18n import tr
+from .widgets import SEGMENT_COLORS, create_app_icon, segment_label
 
-_SEGMENT_ICON_KEY = {key: key for key in SEGMENT_META}
+_SEGMENT_ICON_KEY = {key: key for key in SEGMENT_COLORS}
 
 
 class TrayController(QObject):
@@ -55,41 +56,45 @@ class TrayController(QObject):
 
     def _build(self) -> None:
         tray = QSystemTrayIcon(self._icons["default"], self)
-        tray.setToolTip("LinDynamicDesktop 动态桌面")
+        tray.setToolTip(tr("gui.window.title"))
         menu = QMenu()
 
-        self._status_action = menu.addAction("尚未配置主题")
+        self._status_action = menu.addAction(tr("gui.tray.no_theme"))
         self._status_action.setEnabled(False)
         menu.addSeparator()
 
-        open_act = menu.addAction("打开主窗口")
+        open_act = menu.addAction(tr("gui.tray.open_window"))
         open_act.triggered.connect(lambda *_: self.open_window.emit())
-        apply_act = menu.addAction("立即应用当前时段")
+        apply_act = menu.addAction(tr("gui.action.apply_now"))
         apply_act.triggered.connect(lambda *_: self.apply_now.emit())
 
-        self._theme_menu = menu.addMenu("切换主题")
+        self._theme_menu = menu.addMenu(tr("gui.tray.switch_theme"))
         self._theme_menu.setEnabled(False)
 
         menu.addSeparator()
-        self._pause_action = menu.addAction("暂停自动切换")
+        self._pause_action = menu.addAction(tr("gui.tray.pause"))
         self._pause_action.setCheckable(True)
         self._pause_action.toggled.connect(self._on_pause_toggled)
 
-        service_menu = menu.addMenu("服务")
-        for label, action in (("启动", "start"), ("重启", "restart"), ("停止", "stop")):
-            item = service_menu.addAction(label)
+        service_menu = menu.addMenu(tr("gui.tray.service"))
+        for label_key, action in (
+            ("gui.action.start", "start"),
+            ("gui.action.restart", "restart"),
+            ("gui.action.stop", "stop"),
+        ):
+            item = service_menu.addAction(tr(label_key))
             item.triggered.connect(lambda *_, act=action: self.service_action.emit(act))
         service_menu.addSeparator()
-        logs_act = service_menu.addAction("查看日志…")
+        logs_act = service_menu.addAction(tr("gui.action.view_logs"))
         logs_act.triggered.connect(lambda *_: self.service_action.emit("logs"))
 
-        settings_act = menu.addAction("设置…")
+        settings_act = menu.addAction(tr("gui.action.settings"))
         settings_act.triggered.connect(lambda *_: self.settings_requested.emit())
 
         menu.addSeparator()
-        login_act = menu.addAction("登录界面初始化…")
+        login_act = menu.addAction(tr("gui.action.login_setup"))
         login_act.triggered.connect(lambda *_: self.login_setup.emit())
-        quit_act = menu.addAction("退出")
+        quit_act = menu.addAction(tr("gui.action.quit"))
         quit_act.triggered.connect(lambda *_: self.quit_requested.emit())
 
         tray.setContextMenu(menu)
@@ -115,18 +120,18 @@ class TrayController(QObject):
     ) -> None:
         if self._tray is None:
             return
-        seg_label = SEGMENT_META.get(segment or "", (segment or "", ""))[0]
-        text = f"{seg_label} · {theme_label}" if seg_label else theme_label
+        seg_label = segment_label(segment)
+        text = tr("gui.tray.status", segment=seg_label, theme=theme_label) if seg_label else theme_label
         if detail:
             text = f"{text}  {detail}"
         if self._status_action is not None:
             self._status_action.setText(text)
 
-        tip = f"LinDynamicDesktop · {theme_label}"
+        tip = tr("gui.tray.tooltip", theme=theme_label)
         if seg_label:
-            tip += f" · 当前 {seg_label}"
+            tip = tr("gui.tray.tooltip_segment", tip=tip, segment=seg_label)
         if next_time:
-            tip += f"\n下一张 {next_time}"
+            tip = tr("gui.tray.tooltip_next", tip=tip, time=next_time)
         self._tray.setToolTip(tip)
         if self._pause_action is None or not self._pause_action.isChecked():
             self._tray.setIcon(self._icons.get(segment or "", self._icons["default"]))
@@ -155,7 +160,7 @@ class TrayController(QObject):
             action.setChecked(entry.is_active)
             if entry.error:
                 action.setEnabled(False)
-                action.setText(f"{entry.label}（无法解析）")
+                action.setText(tr("gui.info.unparsable", label=entry.label))
             group.addAction(action)
             action.triggered.connect(
                 lambda *_, path=str(entry.path): self.theme_selected.emit(path)

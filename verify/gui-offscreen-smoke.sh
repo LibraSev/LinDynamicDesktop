@@ -38,6 +38,7 @@ GUI_ENV=(
   XDG_DATA_HOME="$V/data" XDG_RUNTIME_DIR="$V/run"
   QT_QPA_PLATFORM=offscreen PYTHONPATH="$REPO" DDW_BIN="$DDW_BIN"
   DDW_GUI_INSTANCE="smoke-$$-$RANDOM"
+  DDW_LANG=en
 )
 
 # timeout 不能直接包裹 shell 函数，所以把超时作为第一个参数传进来。
@@ -93,7 +94,10 @@ if kill -0 "$FIRST" 2>/dev/null; then
   second="$(gui_run 20 2>&1)"; scode=$?
   echo "$second" | sed 's/^/    /'
   [[ $scode -eq 0 ]] && ok "第二个实例正常退出（码 0）" || no "第二个实例退出码 $scode"
-  echo "$second" | grep -q "已在运行" && ok "第二个实例唤醒了已有窗口" || no "缺少唤醒提示"
+  echo "$second" | grep -q "already running" && ok "第二个实例唤醒了已有窗口" || no "缺少唤醒提示"
+  # 中文 locale 归一化回归：zh_CN.UTF-8 应当被识别为 zh-CN
+  zh="$( "${GUI_ENV[@]}" DDW_LANG=zh_CN.UTF-8 timeout 20 "$PY" "$ENTRY" 2>&1 )"
+  echo "$zh" | grep -q "已在运行" && ok "zh_CN.UTF-8 归一化到 zh-CN" || no "中文界面未生效"
   kill -0 "$FIRST" 2>/dev/null && ok "第一个实例未被第二个顶掉" || no "第一个实例意外退出"
 else
   no "第一个实例未能启动（见 $V/first.log）"

@@ -135,7 +135,7 @@ Current: [白天] Mojave_Desert_3.jpg -> next switch at 2026-12-01 10:02:03
 => 白天   12-01 07:59 ~ 12-01 10:02  (id= 3) Mojave_Desert_3.jpg
 ```
 
-*The segment labels in the CLI output (夜晚 / 日出 / 白天) are currently Chinese.*
+*Output labels follow the interface language — see [Interface language](#interface-language).*
 
 ## GUI
 
@@ -242,6 +242,37 @@ journalctl --user -u ddw.service -n 50
 | The first `ddw info` is slow | It is extracting the theme (132 MB for Mojave); later runs use the cache |
 | The cache takes up space | `ddw clear-cache`; the three Apple themes total about 360 MB once extracted |
 
+## Interface language
+
+The CLI, the GUI and the desktop entry are translated. The active language is resolved at
+startup from, in order: `DDW_LANG`, `LC_ALL`, `LC_MESSAGES`, `LANG`, falling back to
+English. Chinese variants (`zh_CN.UTF-8`, `zh`, `zh-Hans`) all map to `zh-CN`.
+
+```bash
+ddw info                    # follows your locale
+DDW_LANG=zh-CN ddw info     # force Chinese for one command
+DDW_LANG=en ddw-gui         # force English for the GUI
+```
+
+To make it permanent, export `DDW_LANG` from your shell profile or from
+`~/.config/environment.d/ddw.conf` (picked up by the systemd user session):
+
+```ini
+DDW_LANG=zh-CN
+```
+
+Notes:
+
+- The language is read once per process; changing it requires restarting `ddw-gui`.
+- Messages and log lines (the `Error:` texts, `[ddw]` daemon logs, the systemd unit
+  description and the generated login-setup script) intentionally stay in English so that
+  logs remain greppable and bug reports comparable.
+- `--json` output is language-neutral: `segment` is always `sunrise|day|sunset|night`.
+- `ddw --help` and the clap-generated usage text are still English in this version; the
+  runtime output is translated.
+- Adding a language means dropping one file into `locales/` and adding one line to
+  `src/i18n.rs`; `./verify/check-i18n.sh` checks key parity and placeholders.
+
 ## Development and verification
 
 ```bash
@@ -253,6 +284,7 @@ cargo test                       # 19 unit tests
 ./verify/isolated-cli-smoke.sh   # CLI in an isolated environment (zero writes to the real system)
 ./verify/gui-offscreen-smoke.sh  # GUI self-test and single-instance check under offscreen
 ./verify/check-desktop-integration.sh   # icon/launcher integration (must run in a real graphical session)
+./verify/check-i18n.sh           # translations: key parity, placeholders, unused keys
 ./verify/make-screenshot.py ...  # regenerate docs/screenshot.png
 ```
 

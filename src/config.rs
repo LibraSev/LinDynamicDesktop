@@ -13,6 +13,16 @@ pub enum ScheduleMode {
     Schedule,
 }
 
+impl ScheduleMode {
+    /// 词表 key；`--json` 仍输出 `solar` / `schedule`，与这里无关。
+    pub fn label_key(self) -> &'static str {
+        match self {
+            ScheduleMode::Solar => "common.mode.solar",
+            ScheduleMode::Schedule => "common.mode.schedule",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocationConfig {
     pub latitude: f64,

@@ -80,3 +80,13 @@ WinDynamicDesktop 采用 Mozilla Public License 2.0。**如果你打算把它的
 - **Rust crates**：`anyhow`(MIT/Apache-2.0)、`chrono`(MIT/Apache-2.0)、
   `clap`(MIT/Apache-2.0)、`serde`/`serde_json`(MIT/Apache-2.0)、
   `toml`(MIT/Apache-2.0)、`zip`(MIT)、`libc`(MIT/Apache-2.0)
+
+---
+
+## 国际化词表
+
+`locales/*.json` 为本项目原创的界面文案，随本项目以 MIT 分发，不包含第三方译文。
+
+实现上没有引入 gettext / Qt Linguist / ICU 等第三方国际化组件，也没有打包 Qt 自带的
+`.qm` 翻译文件：词表由 Rust 侧（`src/i18n.rs`）与 Python 侧（`gui/i18n.py`）各自以
+JSON 读取，因此无需在此追加额外声明。

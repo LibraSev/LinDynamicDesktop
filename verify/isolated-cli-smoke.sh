@@ -58,7 +58,7 @@ run_ddw() {
   env -i HOME="$V/home" PATH="$V/bin:/usr/bin:/bin" \
     XDG_CONFIG_HOME="$V/cfg" XDG_CACHE_HOME="$V/cache" \
     XDG_DATA_HOME="$V/data" XDG_RUNTIME_DIR="$V/run" \
-    DDW_TRACE="$TRACE" "$DDW" "$@"
+    DDW_TRACE="$TRACE" DDW_LANG=en "$DDW" "$@"
 }
 
 echo "==> 隔离目录: $V"

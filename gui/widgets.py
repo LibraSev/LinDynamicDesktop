@@ -30,13 +30,33 @@ from PyQt6.QtWidgets import (
 )
 
 from . import imagecache
+from .i18n import tr
 
-SEGMENT_META: dict[str, tuple[str, str]] = {
-    "sunrise": ("日出", "#f59e0b"),
-    "day": ("白天", "#38bdf8"),
-    "sunset": ("日落", "#fb7185"),
-    "night": ("夜晚", "#6366f1"),
+SEGMENT_COLORS: dict[str, str] = {
+    "sunrise": "#f59e0b",
+    "day": "#38bdf8",
+    "sunset": "#fb7185",
+    "night": "#6366f1",
 }
+SEGMENT_KEYS: dict[str, str] = {
+    "sunrise": "common.segment.sunrise",
+    "day": "common.segment.day",
+    "sunset": "common.segment.sunset",
+    "night": "common.segment.night",
+}
+SEGMENT_FALLBACK_COLOR = "#64748b"
+
+
+def segment_label(segment: str | None) -> str:
+    """时段显示名；未知时段原样返回，方便主题包自定义。"""
+    if not segment:
+        return ""
+    key = SEGMENT_KEYS.get(segment)
+    return tr(key) if key else segment
+
+
+def segment_color(segment: str | None) -> str:
+    return SEGMENT_COLORS.get(segment or "", SEGMENT_FALLBACK_COLOR)
 
 
 def format_iso_hhmm(iso_str: str | None) -> str:
@@ -123,8 +143,8 @@ def _render_icon(size: int, segment: str | None, dimmed: bool) -> QPixmap:
     painter.drawRoundedRect(rect, radius, radius)
 
     # 时段色环：托盘图标上用一小块颜色告诉用户当前处于哪一段
-    if segment and segment in SEGMENT_META and size >= _SEGMENT_MIN_SIZE:
-        _label, hex_color = SEGMENT_META[segment]
+    if segment and segment in SEGMENT_COLORS and size >= _SEGMENT_MIN_SIZE:
+        hex_color = SEGMENT_COLORS[segment]
         painter.setPen(QPen(QColor(15, 23, 42, 200), max(1.0, px(2.0))))
         painter.setBrush(QColor(hex_color))
         painter.drawEllipse(QPointF(px(51), px(51)), px(7.0), px(7.0))
@@ -273,8 +293,9 @@ class WallpaperPreviewCanvas(QWidget):
         super().__init__(parent)
         self._pixmap: QPixmap | None = None
         self._badge_text: str = ""
+        self._badge_segment: str = ""
         self._badge_color: QColor = QColor("#38bdf8")
-        self._caption_text: str = "请选择或导入一个 .ddw 动态壁纸主题"
+        self._caption_text: str = tr("gui.preview.placeholder")
         self.setMinimumSize(460, 260)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
@@ -290,11 +311,12 @@ class WallpaperPreviewCanvas(QWidget):
         else:
             self._pixmap = None
 
-        if segment and segment in SEGMENT_META:
-            label, hex_color = SEGMENT_META[segment]
-            self._badge_text = label
-            self._badge_color = QColor(hex_color)
+        if segment and segment in SEGMENT_COLORS:
+            self._badge_segment = segment
+            self._badge_text = segment_label(segment)
+            self._badge_color = QColor(SEGMENT_COLORS[segment])
         else:
+            self._badge_segment = ""
             self._badge_text = ""
         self._caption_text = caption
         self.update()
@@ -358,7 +380,8 @@ class WallpaperPreviewCanvas(QWidget):
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(self._badge_color)
                 painter.drawRoundedRect(pill, 11.0, 11.0)
-                painter.setPen(QColor("#0f172a") if self._badge_text in ("日出", "白天") else QColor("#ffffff"))
+                dark_text = self._badge_segment in ("sunrise", "day")
+                painter.setPen(QColor("#0f172a") if dark_text else QColor("#ffffff"))
                 painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, self._badge_text)
                 x_cursor = pill.right() + 10.0
 
@@ -407,7 +430,7 @@ class TimelineSliceButton(QPushButton):
         self.setFixedSize(108, 96)
 
         segment = str(entry.get("segment", "day"))
-        seg_label, seg_color = SEGMENT_META.get(segment, (segment, "#64748b"))
+        seg_label, seg_color = segment_label(segment), segment_color(segment)
         start_hhmm = format_iso_hhmm(entry.get("start"))
         end_hhmm = format_iso_hhmm(entry.get("end"))
         is_current = bool(entry.get("is_current", False))
@@ -632,24 +655,24 @@ class ThemeListItemWidget(QWidget):
         self._name_label.setText(entry.display_name or entry.name)
 
         if entry.error:
-            self._badge_label.setText("异常")
+            self._badge_label.setText(tr("gui.badge.error"))
             self._badge_label.setStyleSheet(
                 "background: #ef4444; color: #ffffff; border-radius: 8px; "
                 "padding: 1px 7px; font-size: 10px; font-weight: 600;"
             )
             self._badge_label.setVisible(True)
-            self._meta_label.setText("无法解析主题")
+            self._meta_label.setText(tr("gui.meta.unparsable"))
             self._sub_label.setText(entry.error[:60])
         else:
             if entry.is_active:
-                self._badge_label.setText("当前")
+                self._badge_label.setText(tr("gui.badge.current"))
                 self._badge_label.setStyleSheet(
                     "background: #0284c7; color: #ffffff; border-radius: 8px; "
                     "padding: 1px 7px; font-size: 10px; font-weight: 600;"
                 )
                 self._badge_label.setVisible(True)
             elif not entry.in_library:
-                self._badge_label.setText("外部")
+                self._badge_label.setText(tr("gui.badge.external"))
                 self._badge_label.setStyleSheet(
                     "background: rgba(148,163,184,0.35); border-radius: 8px; "
                     "padding: 1px 7px; font-size: 10px; font-weight: 600;"
@@ -659,11 +682,15 @@ class ThemeListItemWidget(QWidget):
                 self._badge_label.setVisible(False)
 
             if entry.info_payload is not None:
-                seg_text = "四段式（日出/白/日落/夜）" if entry.four_segments else "两段式（白天/夜晚）"
+                seg_text = (
+                    tr("gui.meta.four_segments")
+                    if entry.four_segments
+                    else tr("gui.meta.two_segments")
+                )
                 self._meta_label.setText(seg_text)
                 self._sub_label.setText(entry.credits or entry.path.name)
             else:
-                self._meta_label.setText("点击加载预览…")
+                self._meta_label.setText(tr("gui.meta.click_to_load"))
                 self._sub_label.setText(entry.path.name)
 
 
@@ -688,19 +715,19 @@ class SolarSummaryBar(QFrame):
 
         self._items: dict[str, QLabel] = {}
         fields = [
-            ("dawn", "黎明", "#f59e0b"),
-            ("sunrise", "日出", "#fb923c"),
-            ("golden_hour_end", "晨金", "#38bdf8"),
-            ("solar_noon", "正午", "#0ea5e9"),
-            ("golden_hour", "暮金", "#fb7185"),
-            ("sunset", "日落", "#f43f5e"),
-            ("dusk", "黄昏", "#6366f1"),
+            ("dawn", "gui.solar.dawn", "#f59e0b"),
+            ("sunrise", "gui.solar.sunrise", "#fb923c"),
+            ("golden_hour_end", "gui.solar.golden_hour_end", "#38bdf8"),
+            ("solar_noon", "gui.solar.solar_noon", "#0ea5e9"),
+            ("golden_hour", "gui.solar.golden_hour", "#fb7185"),
+            ("sunset", "gui.solar.sunset", "#f43f5e"),
+            ("dusk", "gui.solar.dusk", "#6366f1"),
         ]
-        for key, title, color in fields:
+        for key, title_key, color in fields:
             cell = QVBoxLayout()
             cell.setContentsMargins(2, 0, 2, 0)
             cell.setSpacing(1)
-            t_lbl = QLabel(title)
+            t_lbl = QLabel(tr(title_key))
             t_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             t_lbl.setStyleSheet(f"color: {color}; font-size: 10px; font-weight: 600;")
             v_lbl = QLabel("--:--")
@@ -727,10 +754,10 @@ class SolarSummaryBar(QFrame):
 
         polar = str(solar.get("polar_state", "normal"))
         if polar == "polar_day":
-            self._polar_banner.setText("极昼（全天使用白天序列）")
+            self._polar_banner.setText(tr("gui.solar.polar_day"))
             self._polar_banner.setVisible(True)
         elif polar == "polar_night":
-            self._polar_banner.setText("极夜（全天使用夜晚序列）")
+            self._polar_banner.setText(tr("gui.solar.polar_night"))
             self._polar_banner.setVisible(True)
         else:
             self._polar_banner.setVisible(False)

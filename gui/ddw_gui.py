@@ -19,20 +19,19 @@ def _bootstrap() -> int:
     if root not in sys.path:
         sys.path.insert(0, root)
 
+    # gui.i18n 只依赖标准库，可以放在 PyQt6 之前导入；界面语言此时就已确定。
+    from gui.i18n import tr
+
     if sys.version_info < (3, 10):
         sys.stderr.write(
-            f"ddw-gui 需要 Python >= 3.10，当前为 {sys.version.split()[0]}\n"
+            tr("gui.error.need_python", version=sys.version.split()[0]) + "\n"
         )
         return 78
 
     try:
         import PyQt6.QtCore  # noqa: F401
     except ModuleNotFoundError:
-        sys.stderr.write(
-            "ddw-gui 需要 PyQt6。\n"
-            f"当前解释器: {sys.executable}\n"
-            "Arch Linux: sudo pacman -S python-pyqt6，并用 /usr/bin/python3 运行。\n"
-        )
+        sys.stderr.write(tr("gui.error.need_pyqt6", exe=sys.executable) + "\n")
         return 78
 
     from gui.app import main

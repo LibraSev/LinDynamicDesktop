@@ -180,7 +180,7 @@ pub fn run_daemon() -> Result<()> {
                                     eprintln!(
                                         "[ddw] {} | {} ({}/{}) -> {} | next: {}",
                                         now.format("%H:%M:%S"),
-                                        decision.segment.label_zh(),
+                                        decision.segment.label_en(),
                                         decision.slice_index + 1,
                                         decision.slice_count,
                                         decision.image_filename,

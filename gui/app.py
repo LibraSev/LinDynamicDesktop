@@ -12,6 +12,8 @@ from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
 
 from .backend import DdwCli
+from .i18n import init as i18n_init
+from .i18n import tr
 from .main_window import MainWindow
 from .widgets import create_app_icon
 
@@ -52,8 +54,7 @@ class SingleInstance(QObject):
         if not self._server.listen(self._name):
             # 监听失败不该阻止程序启动，最坏情况就是少一层单实例保护。
             sys.stderr.write(
-                f"ddw-gui: 无法创建单实例套接字 {self._name}: "
-                f"{self._server.errorString()}\n"
+                tr("gui.error.socket", name=self._name, error=self._server.errorString()) + "\n"
             )
             self._server = None
         return True
@@ -75,33 +76,34 @@ class SingleInstance(QObject):
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="ddw-gui",
-        description="LinDynamicDesktop 动态桌面壁纸的图形界面",
+        description=tr("gui.app.description"),
         add_help=True,
     )
-    parser.add_argument("--theme", type=Path, help="启动时直接选中指定主题")
-    parser.add_argument("--no-tray", action="store_true", help="不创建系统托盘图标")
+    parser.add_argument("--theme", type=Path, help=tr("gui.arg.theme"))
+    parser.add_argument("--no-tray", action="store_true", help=tr("gui.arg.no_tray"))
     parser.add_argument(
         "--self-test",
         action="store_true",
-        help="无人值守自检：加载首个主题后打印 SELFTEST 结果并退出（配合 QT_QPA_PLATFORM=offscreen）",
+        help=tr("gui.arg.self_test"),
     )
     parser.add_argument("--version", action="version", version="ddw-gui 0.1.0")
     return parser.parse_args(argv[1:])
 
 
 def main(argv: list[str]) -> int:
+    i18n_init()
     options = _parse_args(argv)
 
     app = QApplication([argv[0]])
     app.setApplicationName("ddw-gui")
-    app.setApplicationDisplayName("LinDynamicDesktop 动态桌面")
+    app.setApplicationDisplayName(tr("gui.app.display_name"))
     app.setOrganizationName("ddw")
     app.setDesktopFileName("ddw-gui")
     app.setWindowIcon(create_app_icon())
 
     instance = SingleInstance(app)
     if not options.self_test and not instance.acquire():
-        print("ddw-gui 已在运行，已唤醒窗口")
+        print(tr("gui.single_instance"))
         return 0
 
     cli = DdwCli()
