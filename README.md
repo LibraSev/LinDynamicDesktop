@@ -108,7 +108,7 @@ ddw-gui                              # 打开图形界面
 
 ```
 $ ddw info
-Theme:   Mojave_Desert (/home/user/Themes/Mojave_Desert.ddw)
+Theme:   Mojave_Desert (~/下载/Mojave_Desert.ddw)
 Mode:    Solar | Lat: 39.9042, Lon: 116.4074 | Date: 2026-12-01
 Solar:   Dawn=06:47 Sunrise=07:17 GoldenEnd=07:59 Noon=12:04 GoldenStart=16:09 Sunset=16:51 Dusk=17:21
 Current: [白天] Mojave_Desert_3.jpg -> next switch at 2026-12-01 10:02:03
