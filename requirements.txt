@@ -1,0 +1,6 @@
+# PyQt6（仅文档性质：Arch 上通过 pacman 提供）
+#   sudo pacman -S python-pyqt6
+# 其他发行版可：
+#   pip install --user PyQt6
+# 注意：GUI 启动器默认固定使用 /usr/bin/python3，可用 DDW_PYTHON 覆盖。
+PyQt6>=6.6

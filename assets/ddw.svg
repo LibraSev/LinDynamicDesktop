@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="DDW dynamic desktop wallpaper">
+  <defs>
+    <linearGradient id="ddw-day" x1="0" y1="0" x2="38" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+    <linearGradient id="ddw-night" x1="26" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#312e81"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+    <clipPath id="ddw-round">
+      <rect x="4" y="4" width="56" height="56" rx="14" ry="14"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#ddw-round)">
+    <rect x="4" y="4" width="56" height="56" fill="url(#ddw-day)"/>
+    <polygon points="38,4 60,4 60,60 24,60" fill="url(#ddw-night)"/>
+    <circle cx="21" cy="23" r="7.5" fill="#fef08a"/>
+    <!-- 月亮：先画亮圆，再用夜色渐变挖出一个缺口 -->
+    <circle cx="44" cy="41" r="8" fill="#e0e7ff"/>
+    <circle cx="47.5" cy="38.5" r="6.8" fill="url(#ddw-night)"/>
+  </g>
+
+  <rect x="4" y="4" width="56" height="56" rx="14" ry="14"
+        fill="none" stroke="#ffffff" stroke-opacity="0.24" stroke-width="1.5"/>
+</svg>

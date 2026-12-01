@@ -1,0 +1,8 @@
+#!/bin/sh
+# 测试桩：把调用记录到 $DDW_TRACE，绝不触碰真实 Plasma 配置。
+#
+# 为什么必须替换：真实的 plasma-apply-wallpaperimage 会通过 plasmashell 改写
+# ~/.config/plasma-org.kde.plasma.desktop-appletsrc 的 Image= 键，即使把 HOME
+# 指向临时目录也一样（它走的是 XDG_CONFIG_HOME / DBus）。
+printf 'plasma-apply-wallpaperimage %s\n' "$*" >> "${DDW_TRACE:-/dev/null}"
+exit 0
