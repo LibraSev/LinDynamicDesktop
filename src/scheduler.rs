@@ -314,6 +314,7 @@ mod tests {
             config: ThemeConfig {
                 image_filename: "Mojave_Desert_*.jpg".to_string(),
                 image_credits: Some("Apple".to_string()),
+                display_name: None,
                 day_highlight: None,
                 night_highlight: None,
                 sunrise_image_list: Some(vec![2, 3, 4]),
