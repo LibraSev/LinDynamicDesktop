@@ -14,8 +14,8 @@ use config::Config;
 use serde::Serialize;
 use setter::ApplyTargets;
 use std::env;
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 #[derive(Parser)]
 #[command(
@@ -54,6 +54,10 @@ enum Commands {
     Daemon,
     /// Notify a running daemon (SIGHUP) to reload config and immediately re-apply
     Reload,
+    /// Pause automatic switching (daemon keeps running, `ddw apply` still works)
+    Pause,
+    /// Resume automatic switching after `ddw pause`
+    Resume,
     /// Show theme metadata, solar times, and 24-hour wallpaper transition schedule
     Info {
         /// Optional .ddw theme path (defaults to configured theme_path)
@@ -102,6 +106,7 @@ enum ServiceAction {
 #[derive(Serialize)]
 struct InfoPayload {
     theme_name: String,
+    display_name: String,
     source_path: PathBuf,
     image_dir: PathBuf,
     image_credits: Option<String>,
@@ -109,6 +114,7 @@ struct InfoPayload {
     day_highlight_path: PathBuf,
     night_highlight_path: PathBuf,
     mode: config::ScheduleMode,
+    paused: bool,
     latitude: f64,
     longitude: f64,
     login_sync_initialized: bool,
@@ -136,6 +142,8 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Commands::Pause => cmd_set_paused(true),
+        Commands::Resume => cmd_set_paused(false),
         Commands::Info { path, date, json } => cmd_info(path, date, json),
         Commands::Locate { save, json } => cmd_locate(save, json),
         Commands::Service { action } => cmd_service(action),
@@ -180,6 +188,30 @@ fn cmd_set(path: PathBuf, no_apply: bool) -> Result<()> {
         println!("Notified running ddw daemon to reload.");
     }
 
+    Ok(())
+}
+
+fn cmd_set_paused(paused: bool) -> Result<()> {
+    let mut cfg = Config::load()?;
+    if cfg.paused == paused {
+        println!(
+            "Automatic switching is already {}.",
+            if paused { "paused" } else { "running" }
+        );
+        return Ok(());
+    }
+    cfg.paused = paused;
+    let path = cfg.save()?;
+    println!(
+        "Automatic switching {} (saved to {}).",
+        if paused { "paused" } else { "resumed" },
+        path.display()
+    );
+    if daemon::notify_reload() {
+        println!("Notified running ddw daemon.");
+    } else {
+        println!("No running ddw daemon; the setting applies on next start.");
+    }
     Ok(())
 }
 
@@ -240,6 +272,7 @@ fn cmd_info(path: Option<PathBuf>, date: Option<String>, json: bool) -> Result<(
     if json {
         let payload = InfoPayload {
             theme_name: loaded.name.clone(),
+            display_name: loaded.display_label(),
             source_path: loaded.source_path.clone(),
             image_dir: loaded.image_dir.clone(),
             image_credits: loaded.config.image_credits.clone(),
@@ -247,6 +280,7 @@ fn cmd_info(path: Option<PathBuf>, date: Option<String>, json: bool) -> Result<(
             day_highlight_path: loaded.image_path(loaded.config.default_day_highlight()),
             night_highlight_path: loaded.image_path(loaded.config.default_night_highlight()),
             mode: cfg.mode,
+            paused: cfg.paused,
             latitude: cfg.location.latitude,
             longitude: cfg.location.longitude,
             login_sync_initialized: login_ready,
@@ -258,7 +292,11 @@ fn cmd_info(path: Option<PathBuf>, date: Option<String>, json: bool) -> Result<(
         return Ok(());
     }
 
-    println!("Theme:   {} ({})", loaded.name, loaded.source_path.display());
+    println!(
+        "Theme:   {} ({})",
+        loaded.name,
+        loaded.source_path.display()
+    );
     if let Some(credits) = &loaded.config.image_credits {
         println!("Credits: {credits}");
     }
@@ -359,32 +397,46 @@ fn cmd_service(action: ServiceAction) -> Result<()> {
 }
 
 fn cmd_gui() -> Result<()> {
-    let candidates = [
-        config::home_dir()?.join(".local").join("bin").join("ddw-gui"),
-        env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|d| d.join("ddw-gui")))
-            .unwrap_or_else(|| PathBuf::from("ddw-gui")),
-        PathBuf::from("/home/user/ddw/gui/ddw_gui.py"),
-    ];
+    let mut candidates: Vec<PathBuf> = Vec::new();
 
-    for c in &candidates {
-        if c.is_file() {
-            let status = Command::new(c)
-                .status()
-                .with_context(|| format!("failed to launch GUI {}", c.display()))?;
-            if !status.success() {
-                bail!("ddw-gui exited with {status}");
-            }
-            return Ok(());
+    candidates.push(
+        config::home_dir()?
+            .join(".local")
+            .join("bin")
+            .join("ddw-gui"),
+    );
+    if let Ok(exe) = env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.join("ddw-gui"));
+    }
+    // 只有开发构建才回落到仓库内的脚本；发布出来的二进制里没有这个路径，
+    // 不会把开发机目录结构泄漏到用户机器上。
+    if cfg!(debug_assertions) {
+        candidates.push(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("gui")
+                .join("ddw_gui.py"),
+        );
+    }
+
+    for candidate in &candidates {
+        if candidate.is_file() {
+            return spawn_gui(candidate);
         }
     }
 
-    let status = Command::new("ddw-gui")
-        .status()
-        .context("failed to launch ddw-gui (is it installed in ~/.local/bin/ddw-gui?)")?;
-    if !status.success() {
-        bail!("ddw-gui exited with {status}");
-    }
+    spawn_gui(Path::new("ddw-gui"))
+        .context("failed to launch ddw-gui (install it with ./install.sh, or pass --gui PATH)")
+}
+
+fn spawn_gui(program: &Path) -> Result<()> {
+    // 用 spawn 而不是 status：GUI 是常驻窗口，`ddw gui` 应当立刻返回，
+    // 否则终端会被前台进程一直占住。
+    let child = Command::new(program)
+        .stdin(Stdio::null())
+        .spawn()
+        .with_context(|| format!("failed to launch {}", program.display()))?;
+    println!("Launched ddw-gui (pid={}).", child.id());
     Ok(())
 }

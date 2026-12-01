@@ -1,5 +1,5 @@
 use crate::config::{Config, ScheduleMode};
-use anyhow::Result;
+use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Duration, Local, NaiveDate, NaiveTime, TimeZone, Utc};
 use serde::Serialize;
 
@@ -53,11 +53,7 @@ impl SolarData {
 
 pub fn solar_data_for_config(date: NaiveDate, cfg: &Config) -> Result<SolarData> {
     match cfg.mode {
-        ScheduleMode::Solar => Ok(calculate_solar(
-            date,
-            cfg.location.latitude,
-            cfg.location.longitude,
-        )),
+        ScheduleMode::Solar => calculate_solar(date, cfg.location.latitude, cfg.location.longitude),
         ScheduleMode::Schedule => {
             let sr = cfg.schedule.parse_sunrise()?;
             let ss = cfg.schedule.parse_sunset()?;
@@ -76,7 +72,7 @@ pub fn solar_data_for_config(date: NaiveDate, cfg: &Config) -> Result<SolarData>
 /// - Civil twilight (dawn / dusk): -6.0 deg
 /// - Sunrise / Sunset (upper limb + refraction): -0.833 deg
 /// - Golden hour boundary: +6.0 deg
-pub fn calculate_solar(date: NaiveDate, lat_deg: f64, lon_deg: f64) -> SolarData {
+pub fn calculate_solar(date: NaiveDate, lat_deg: f64, lon_deg: f64) -> Result<SolarData> {
     // SunCalc convention: lw = -longitude in radians (west is positive)
     let lw = -lon_deg * RAD;
     let phi = lat_deg * RAD;
@@ -91,15 +87,25 @@ pub fn calculate_solar(date: NaiveDate, lat_deg: f64, lon_deg: f64) -> SolarData
     let l = ecliptic_longitude(m);
     let dec = declination(l, 0.0);
     let j_noon = solar_transit_j(ds, m, l);
-    let solar_noon = from_julian(j_noon);
+    let solar_noon = from_julian(j_noon)?;
 
     // Sun altitude at solar noon to distinguish PolarDay vs PolarNight
     let max_alt_sin = phi.sin() * dec.sin() + phi.cos() * dec.cos();
     let max_alt_deg = max_alt_sin.clamp(-1.0, 1.0).asin() / RAD;
 
-    let (sunrise, sunset) = sun_angle_pair(-0.833, lw, phi, dec, n, m, l, j_noon);
-    let (dawn, dusk) = sun_angle_pair(-6.0, lw, phi, dec, n, m, l, j_noon);
-    let (golden_hour_end, golden_hour) = sun_angle_pair(6.0, lw, phi, dec, n, m, l, j_noon);
+    let geometry = SunGeometry {
+        lw,
+        phi,
+        dec,
+        n,
+        m,
+        l,
+        j_noon,
+    };
+
+    let (sunrise, sunset) = sun_angle_pair(-0.833, &geometry)?;
+    let (dawn, dusk) = sun_angle_pair(-6.0, &geometry)?;
+    let (golden_hour_end, golden_hour) = sun_angle_pair(6.0, &geometry)?;
 
     let polar_state = match (&sunrise, &sunset) {
         (Some(_), Some(_)) => PolarState::Normal,
@@ -112,7 +118,7 @@ pub fn calculate_solar(date: NaiveDate, lat_deg: f64, lon_deg: f64) -> SolarData
         }
     };
 
-    SolarData {
+    Ok(SolarData {
         date,
         polar_state,
         solar_noon,
@@ -122,7 +128,7 @@ pub fn calculate_solar(date: NaiveDate, lat_deg: f64, lon_deg: f64) -> SolarData
         golden_hour,
         sunset,
         dusk,
-    }
+    })
 }
 
 pub fn from_custom_schedule(
@@ -160,8 +166,8 @@ pub fn from_custom_schedule(
     }
 }
 
-fn sun_angle_pair(
-    angle_deg: f64,
+/// 太阳几何中间量。打包成结构体，避免逐个 f64 传参（原实现有 8 个参数）。
+struct SunGeometry {
     lw: f64,
     phi: f64,
     dec: f64,
@@ -169,16 +175,21 @@ fn sun_angle_pair(
     m: f64,
     l: f64,
     j_noon: f64,
-) -> (Option<DateTime<Local>>, Option<DateTime<Local>>) {
-    let cos_w = ((angle_deg * RAD).sin() - phi.sin() * dec.sin()) / (phi.cos() * dec.cos());
+}
+
+/// 某个太阳高度角对应的 (升起, 落下) 时刻，极昼/极夜时为 (None, None)。
+type SunTimes = (Option<DateTime<Local>>, Option<DateTime<Local>>);
+
+fn sun_angle_pair(angle_deg: f64, g: &SunGeometry) -> Result<SunTimes> {
+    let cos_w = ((angle_deg * RAD).sin() - g.phi.sin() * g.dec.sin()) / (g.phi.cos() * g.dec.cos());
     if !(-1.0..=1.0).contains(&cos_w) {
-        return (None, None);
+        return Ok((None, None));
     }
     let w = cos_w.acos();
-    let a = approx_transit(w, lw, n);
-    let j_set = solar_transit_j(a, m, l);
-    let j_rise = j_noon - (j_set - j_noon);
-    (Some(from_julian(j_rise)), Some(from_julian(j_set)))
+    let a = approx_transit(w, g.lw, g.n);
+    let j_set = solar_transit_j(a, g.m, g.l);
+    let j_rise = g.j_noon - (j_set - g.j_noon);
+    Ok((Some(from_julian(j_rise)?), Some(from_julian(j_set)?)))
 }
 
 fn to_julian(dt: DateTime<Utc>) -> f64 {
@@ -186,14 +197,20 @@ fn to_julian(dt: DateTime<Utc>) -> f64 {
     secs / DAY_SECONDS - 0.5 + J1970
 }
 
-fn from_julian(j: f64) -> DateTime<Local> {
+fn from_julian(j: f64) -> Result<DateTime<Local>> {
+    // 以前这里用 unwrap_or_else(Utc::now) 静默兜底，天文计算异常时会悄悄返回"现在"，
+    // 表现为壁纸时间表莫名其妙偏移且毫无线索。
+    if !j.is_finite() {
+        bail!("solar calculation produced a non-finite Julian date ({j})");
+    }
     let secs_f64 = (j + 0.5 - J1970) * DAY_SECONDS;
     let secs = secs_f64.floor() as i64;
     let nanos = ((secs_f64 - secs as f64) * 1e9).clamp(0.0, 999_999_999.0) as u32;
-    Utc.timestamp_opt(secs, nanos)
+    let utc = Utc
+        .timestamp_opt(secs, nanos)
         .single()
-        .unwrap_or_else(Utc::now)
-        .with_timezone(&Local)
+        .with_context(|| format!("Julian date {j} maps to an out-of-range timestamp"))?;
+    Ok(utc.with_timezone(&Local))
 }
 
 fn to_days(dt: DateTime<Utc>) -> f64 {
@@ -240,17 +257,33 @@ mod tests {
     fn beijing_equinox_and_solstice_reasonable() {
         let tz = FixedOffset::east_opt(8 * 3600).unwrap();
         // Beijing: 39.9042 N, 116.4074 E on 2026-03-21 (near spring equinox)
-        let eq = calculate_solar(NaiveDate::from_ymd_opt(2026, 3, 21).unwrap(), 39.9042, 116.4074);
+        let eq = calculate_solar(
+            NaiveDate::from_ymd_opt(2026, 3, 21).unwrap(),
+            39.9042,
+            116.4074,
+        )
+        .unwrap();
         assert_eq!(eq.polar_state, PolarState::Normal);
         assert!(eq.has_full_twilight());
         let sr = eq.sunrise.unwrap().with_timezone(&tz);
         let ss = eq.sunset.unwrap().with_timezone(&tz);
         // Expected around 06:16 and 18:27 CST
-        assert!((sr.hour() == 6) && (sr.minute() <= 35), "unexpected sunrise {sr}");
-        assert!((ss.hour() == 18) && (ss.minute() >= 10 && ss.minute() <= 45), "unexpected sunset {ss}");
+        assert!(
+            (sr.hour() == 6) && (sr.minute() <= 35),
+            "unexpected sunrise {sr}"
+        );
+        assert!(
+            (ss.hour() == 18) && (ss.minute() >= 10 && ss.minute() <= 45),
+            "unexpected sunset {ss}"
+        );
 
         // Summer solstice: 2026-06-21
-        let sum = calculate_solar(NaiveDate::from_ymd_opt(2026, 6, 21).unwrap(), 39.9042, 116.4074);
+        let sum = calculate_solar(
+            NaiveDate::from_ymd_opt(2026, 6, 21).unwrap(),
+            39.9042,
+            116.4074,
+        )
+        .unwrap();
         let sr_s = sum.sunrise.unwrap().with_timezone(&tz);
         let ss_s = sum.sunset.unwrap().with_timezone(&tz);
         assert!(sr_s.hour() == 4, "unexpected summer sunrise {sr_s}");
@@ -260,10 +293,12 @@ mod tests {
     #[test]
     fn polar_day_and_night_handled_without_nan() {
         // Tromso / Svalbard (78.22 N, 15.63 E)
-        let june = calculate_solar(NaiveDate::from_ymd_opt(2026, 6, 21).unwrap(), 78.22, 15.63);
+        let june =
+            calculate_solar(NaiveDate::from_ymd_opt(2026, 6, 21).unwrap(), 78.22, 15.63).unwrap();
         assert_eq!(june.polar_state, PolarState::PolarDay);
 
-        let dec = calculate_solar(NaiveDate::from_ymd_opt(2026, 12, 21).unwrap(), 78.22, 15.63);
+        let dec =
+            calculate_solar(NaiveDate::from_ymd_opt(2026, 12, 21).unwrap(), 78.22, 15.63).unwrap();
         assert_eq!(dec.polar_state, PolarState::PolarNight);
     }
 
@@ -277,10 +312,22 @@ mod tests {
             60,
         );
         assert!(data.has_full_twilight());
-        assert_eq!(data.dawn.unwrap().time(), NaiveTime::from_hms_opt(6, 0, 0).unwrap());
-        assert_eq!(data.golden_hour_end.unwrap().time(), NaiveTime::from_hms_opt(7, 0, 0).unwrap());
-        assert_eq!(data.golden_hour.unwrap().time(), NaiveTime::from_hms_opt(18, 0, 0).unwrap());
-        assert_eq!(data.dusk.unwrap().time(), NaiveTime::from_hms_opt(19, 0, 0).unwrap());
+        assert_eq!(
+            data.dawn.unwrap().time(),
+            NaiveTime::from_hms_opt(6, 0, 0).unwrap()
+        );
+        assert_eq!(
+            data.golden_hour_end.unwrap().time(),
+            NaiveTime::from_hms_opt(7, 0, 0).unwrap()
+        );
+        assert_eq!(
+            data.golden_hour.unwrap().time(),
+            NaiveTime::from_hms_opt(18, 0, 0).unwrap()
+        );
+        assert_eq!(
+            data.dusk.unwrap().time(),
+            NaiveTime::from_hms_opt(19, 0, 0).unwrap()
+        );
     }
 
     use chrono::Timelike;

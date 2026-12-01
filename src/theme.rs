@@ -326,8 +326,8 @@ fn find_theme_metadata_in_dir(dir: &Path, hint: &str) -> Result<PickedMetadata> 
 
     // 单层包裹：用户把 .ddw 解压进一个外层文件夹，元数据在唯一的子目录里。
     let mut subdirs: Vec<PathBuf> = Vec::new();
-    for entry in fs::read_dir(dir)
-        .with_context(|| format!("failed to read dir {}", dir.display()))?
+    for entry in
+        fs::read_dir(dir).with_context(|| format!("failed to read dir {}", dir.display()))?
     {
         let entry = entry?;
         let path = entry.path();
@@ -349,10 +349,7 @@ fn find_theme_metadata_in_dir(dir: &Path, hint: &str) -> Result<PickedMetadata> 
     {
         let mut sub_candidates = collect_dir_candidates(sub)?;
         if !sub_candidates.is_empty() {
-            let prefix = sub
-                .file_name()
-                .map(PathBuf::from)
-                .unwrap_or_default();
+            let prefix = sub.file_name().map(PathBuf::from).unwrap_or_default();
             for candidate in &mut sub_candidates {
                 candidate.0 = prefix.join(&candidate.0);
             }
@@ -369,8 +366,8 @@ fn find_theme_metadata_in_dir(dir: &Path, hint: &str) -> Result<PickedMetadata> 
 /// 只收集目录**第一层**的 *.json，返回 (文件名, 原始内容)。
 fn collect_dir_candidates(dir: &Path) -> Result<Vec<(PathBuf, String)>> {
     let mut out: Vec<(PathBuf, String)> = Vec::new();
-    for entry in fs::read_dir(dir)
-        .with_context(|| format!("failed to read dir {}", dir.display()))?
+    for entry in
+        fs::read_dir(dir).with_context(|| format!("failed to read dir {}", dir.display()))?
     {
         let entry = entry?;
         let path = entry.path();
@@ -437,8 +434,12 @@ fn find_theme_metadata_in_zip<R: Read + Seek>(
 /// 4. 多个成功 → 取文件名主干与主题名（归档名/目录名）相同的那个；仍无法判定则报歧义。
 fn pick_from_candidates(candidates: &[(PathBuf, String)], hint: &str) -> Result<PickedMetadata> {
     if let Some((rel, raw)) = candidates.iter().find(|(rel, _)| is_theme_json_name(rel)) {
-        let config = parse_theme_json(raw)
-            .with_context(|| format!("failed to parse {} (cannot fall back to other files)", rel.display()))?;
+        let config = parse_theme_json(raw).with_context(|| {
+            format!(
+                "failed to parse {} (cannot fall back to other files)",
+                rel.display()
+            )
+        })?;
         return Ok(PickedMetadata {
             rel: rel.clone(),
             config,
@@ -468,16 +469,10 @@ fn pick_from_candidates(candidates: &[(PathBuf, String)], hint: &str) -> Result<
         ),
         1 => Ok(parsed.remove(0)),
         _ => {
-            if let Some(idx) = parsed
-                .iter()
-                .position(|p| stem_matches_hint(&p.rel, hint))
-            {
+            if let Some(idx) = parsed.iter().position(|p| stem_matches_hint(&p.rel, hint)) {
                 return Ok(parsed.remove(idx));
             }
-            let names: Vec<String> = parsed
-                .iter()
-                .map(|p| p.rel.display().to_string())
-                .collect();
+            let names: Vec<String> = parsed.iter().map(|p| p.rel.display().to_string()).collect();
             bail!(
                 "ambiguous theme metadata in {hint}: {} all parse as themes; rename the intended one to theme.json",
                 names.join(", ")
@@ -556,9 +551,7 @@ fn extract_archive<R: Read + Seek>(
         total = total.saturating_add(entry.size());
         if total > max_total {
             let _ = fs::remove_dir_all(target_dir);
-            bail!(
-                "archive expands beyond the {max_total} byte safety limit; refusing to extract"
-            );
+            bail!("archive expands beyond the {max_total} byte safety limit; refusing to extract");
         }
 
         let out_path = target_dir.join(&rel);
@@ -658,12 +651,8 @@ mod tests {
         // 每个测试必须独占目录：测试是并行跑的，同名 tag 会互相覆盖归档文件。
         static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let base = std::env::temp_dir().join(format!(
-            "ddw-theme-{}-{}-{}",
-            tag,
-            std::process::id(),
-            seq
-        ));
+        let base =
+            std::env::temp_dir().join(format!("ddw-theme-{}-{}-{}", tag, std::process::id(), seq));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
         base
@@ -858,7 +847,10 @@ mod tests {
         let cache = base.join("cache");
 
         let mut entries: Vec<(String, Vec<u8>)> = vec![
-            ("pkg/theme.json".to_string(), four_segment_json().into_bytes()),
+            (
+                "pkg/theme.json".to_string(),
+                four_segment_json().into_bytes(),
+            ),
             ("readme.txt".to_string(), b"extra root file".to_vec()),
         ];
         for (name, body) in images("pkg/Sample", &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
@@ -871,10 +863,21 @@ mod tests {
         write_zip(&ddw, &refs);
 
         let theme = load_theme_with_cache(&ddw, &cache).unwrap();
-        assert!(theme.image_dir.ends_with("pkg"), "image_dir={:?}", theme.image_dir);
+        assert!(
+            theme.image_dir.ends_with("pkg"),
+            "image_dir={:?}",
+            theme.image_dir
+        );
         assert!(theme.image_path(10).is_file());
         // 根目录的无关文件也必须被保留（旧实现会静默丢弃）。
-        assert!(theme.image_dir.parent().unwrap().join("readme.txt").is_file());
+        assert!(
+            theme
+                .image_dir
+                .parent()
+                .unwrap()
+                .join("readme.txt")
+                .is_file()
+        );
 
         let _ = fs::remove_dir_all(&base);
     }
@@ -918,7 +921,10 @@ mod tests {
 
         // 上限设得比内容小，必须报错并清理目标目录。
         let err = extract_archive(&mut archive, &target, 4096).unwrap_err();
-        assert!(format!("{err}").contains("safety limit"), "unexpected: {err}");
+        assert!(
+            format!("{err}").contains("safety limit"),
+            "unexpected: {err}"
+        );
         assert!(!target.exists(), "target dir should be cleaned up");
 
         let _ = fs::remove_dir_all(&base);

@@ -79,7 +79,9 @@ pub fn apply_wallpaper(
                 if !targets.desktop && !targets.login_screen {
                     return Err(e);
                 }
-                report.warnings.push(format!("lock screen sync failed: {e}"));
+                report
+                    .warnings
+                    .push(format!("lock screen sync failed: {e}"));
             }
         }
     }
@@ -129,13 +131,46 @@ fn apply_desktop_with_retry(abs_path: &Path, cfg: &WallpaperConfig, retry: bool)
                         "[ddw] desktop wallpaper attempt {attempt}/{max_attempts} failed, retrying in {}s...",
                         delay.as_secs()
                     );
-                    thread::sleep(delay);
+                    if !sleep_unless_signalled(delay) {
+                        // 收到退出信号时立刻放弃重试，否则 systemd restart 会白等十几秒。
+                        bail!(
+                            "interrupted by a termination signal while retrying desktop wallpaper"
+                        );
+                    }
                 }
             }
         }
     }
 
     Err(last_err.unwrap_or_else(|| anyhow::anyhow!("failed to set desktop wallpaper")))
+}
+
+/// 分片睡眠，期间若收到 SIGHUP/SIGTERM/SIGINT 就提前返回 false。
+/// 这些信号在 daemon 里被 sigprocmask 屏蔽，因此用 sigpending 探测即可，不消耗信号。
+fn sleep_unless_signalled(total: Duration) -> bool {
+    const SLICE: Duration = Duration::from_millis(100);
+    let mut remaining = total;
+    while !remaining.is_zero() {
+        if termination_signal_pending() {
+            return false;
+        }
+        let step = remaining.min(SLICE);
+        thread::sleep(step);
+        remaining -= step;
+    }
+    !termination_signal_pending()
+}
+
+fn termination_signal_pending() -> bool {
+    unsafe {
+        let mut pending: libc::sigset_t = std::mem::zeroed();
+        if libc::sigpending(&mut pending) != 0 {
+            return false;
+        }
+        [libc::SIGHUP, libc::SIGTERM, libc::SIGINT]
+            .iter()
+            .any(|sig| libc::sigismember(&pending, *sig) == 1)
+    }
 }
 
 fn apply_desktop_once(abs_path: &Path, cfg: &WallpaperConfig) -> Result<()> {
@@ -292,12 +327,8 @@ fn apply_login_screen(abs_path: &Path, target_path: &Path) -> Result<bool> {
 
     if let Err(e) = fs::rename(&tmp_path, target_path) {
         let _ = fs::remove_file(&tmp_path);
-        return Err(e).with_context(|| {
-            format!(
-                "failed to atomically replace {}",
-                target_path.display()
-            )
-        });
+        return Err(e)
+            .with_context(|| format!("failed to atomically replace {}", target_path.display()));
     }
 
     Ok(true)

@@ -83,22 +83,49 @@ pub fn print_login_setup_script() -> Result<String> {
 # 初始化完成后，ddw 日常更新登录界面壁纸无需任何 sudo 权限。
 set -euo pipefail
 
-# 1. 创建可由当前用户写入、plasmalogin 用户可读的共享目录
-sudo install -d -m 755 -o "{user}" -g "$(id -gn {user})" "{login_dir}"
+LOGIN_DIR="{login_dir}"
 
-# 2. 立即生成当前时段对应的登录壁纸文件
+# 0. 安全阀：只允许写 ddw 自己的目录，避免 login_wallpaper_path 被配成系统目录后覆盖它
+if [[ "$LOGIN_DIR" != "/var/lib/ddw" && "${{1:-}}" != "--force" ]]; then
+  echo "拒绝执行：login_wallpaper_path 指向 $LOGIN_DIR，不在 /var/lib/ddw 白名单内。" >&2
+  echo "如确认要覆盖该目录，请加 --force 重新运行。" >&2
+  exit 1
+fi
+
+# 1. 创建可由当前用户写入、plasmalogin 用户可读的共享目录
+sudo install -d -m 755 -o "{user}" -g "$(id -gn {user})" "$LOGIN_DIR"
+
+# 2. 带时间戳备份 /etc/plasmalogin.conf，并记录原始属主（sudo 写入会把它变成 root）
+CONF=/etc/plasmalogin.conf
+ORIG_OWNER=""
+if sudo test -f "$CONF"; then
+  ORIG_OWNER="$(sudo stat -c '%U:%G' "$CONF")"
+  sudo cp -a "$CONF" "$CONF.ddw.bak.$(date +%Y%m%d%H%M%S)"
+  echo "已备份 $CONF（原属主 $ORIG_OWNER）"
+fi
+
+# 3. 立即生成当前时段对应的登录壁纸文件
 "{bin_path}" apply --login-only
 
-# 3. 备份并更新 /etc/plasmalogin.conf 指向固定路径 file://{login_path}
-sudo cp -n /etc/plasmalogin.conf /etc/plasmalogin.conf.ddw.bak || true
-sudo kwriteconfig6 --file /etc/plasmalogin.conf \
+# 4. 更新 plasmalogin.conf 指向固定路径
+sudo kwriteconfig6 --file "$CONF" \
   --group Greeter --group Wallpaper --group org.kde.image --group General \
   --key DynamicMode 0
-sudo kwriteconfig6 --file /etc/plasmalogin.conf \
+sudo kwriteconfig6 --file "$CONF" \
   --group Greeter --group Wallpaper --group org.kde.image --group General \
   --key Image "file://{login_path}"
 
-# 4. (可选推荐) 安装开机前置 oneshot 服务，确保冷开机尚未登录时也是当前太阳时段画面
+# 5. 写后校验：kwriteconfig6 失败不一定返回非零，必须回读确认
+if ! sudo grep -q "file://{login_path}" "$CONF"; then
+  echo "写入失败：$CONF 中未找到 file://{login_path}" >&2
+  exit 1
+fi
+# 恢复原属主，避免 plasmalogin 读不到配置
+if [[ -n "$ORIG_OWNER" ]]; then
+  sudo chown "$ORIG_OWNER" "$CONF"
+fi
+
+# 6. (可选推荐) 安装开机前置 oneshot 服务，确保冷开机尚未登录时也是当前太阳时段画面
 sudo tee /etc/systemd/system/ddw-login.service >/dev/null <<'EOF'
 [Unit]
 Description=Refresh DDW wallpaper before Plasma Login Manager starts
@@ -119,6 +146,11 @@ sudo systemctl daemon-reload
 sudo systemctl enable ddw-login.service
 
 echo "登录界面动态壁纸初始化完成！"
+echo "回滚方式："
+echo "  sudo systemctl disable --now ddw-login.service"
+echo "  sudo rm -f /etc/systemd/system/ddw-login.service && sudo systemctl daemon-reload"
+echo "  sudo cp -a $CONF.ddw.bak.<时间戳> $CONF && sudo chown ${{ORIG_OWNER:-nobody:nobody}} $CONF"
+echo "  sudo rm -rf $LOGIN_DIR"
 "#,
         user = user,
         home = home.display(),

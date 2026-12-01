@@ -56,7 +56,11 @@ struct SegmentWindow<'a> {
     images: &'a [i32],
 }
 
-pub fn evaluate(theme: &LoadedTheme, cfg: &Config, now: DateTime<Local>) -> Result<ScheduleDecision> {
+pub fn evaluate(
+    theme: &LoadedTheme,
+    cfg: &Config,
+    now: DateTime<Local>,
+) -> Result<ScheduleDecision> {
     let today = now.date_naive();
     let yesterday = today - Duration::days(1);
     let tomorrow = today + Duration::days(1);
@@ -270,16 +274,21 @@ fn select_active_window<'a>(
     }
 }
 
-fn resolve_slice(theme: &LoadedTheme, window: &SegmentWindow<'_>, now: DateTime<Local>) -> ScheduleDecision {
+fn resolve_slice(
+    theme: &LoadedTheme,
+    window: &SegmentWindow<'_>,
+    now: DateTime<Local>,
+) -> ScheduleDecision {
     let count = window.images.len().max(1);
     let total_ms = (window.end - window.start).num_milliseconds().max(1);
-    let elapsed_ms = (now - window.start).num_milliseconds().clamp(0, total_ms - 1);
+    let elapsed_ms = (now - window.start)
+        .num_milliseconds()
+        .clamp(0, total_ms - 1);
 
     let idx = (((elapsed_ms as i128) * (count as i128)) / (total_ms as i128)) as usize;
     let idx = idx.min(count - 1);
 
-    let slice_start =
-        window.start + Duration::milliseconds((total_ms * idx as i64) / count as i64);
+    let slice_start = window.start + Duration::milliseconds((total_ms * idx as i64) / count as i64);
     let next_update = if idx + 1 == count {
         window.end
     } else {
@@ -328,8 +337,10 @@ mod tests {
     #[test]
     fn four_segment_custom_schedule_walks_all_16_images() {
         let theme = mojave_mock_theme();
-        let mut cfg = Config::default();
-        cfg.mode = ScheduleMode::Schedule;
+        let mut cfg = Config {
+            mode: ScheduleMode::Schedule,
+            ..Config::default()
+        };
         cfg.schedule.sunrise = "06:30".to_string();
         cfg.schedule.sunset = "18:30".to_string();
         cfg.schedule.transition_minutes = 60;
@@ -399,6 +410,9 @@ mod tests {
             cursor = dec.next_update + Duration::seconds(1);
             hops += 1;
         }
-        assert!((14..=20).contains(&hops), "expected ~16 transitions/day, got {hops}");
+        assert!(
+            (14..=20).contains(&hops),
+            "expected ~16 transitions/day, got {hops}"
+        );
     }
 }

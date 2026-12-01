@@ -108,6 +108,9 @@ pub struct Config {
     pub theme_path: Option<PathBuf>,
     #[serde(default)]
     pub mode: ScheduleMode,
+    /// 暂停 daemon 的自动切换（仍可用 `ddw apply` 手动应用一次）。
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub paused: bool,
     #[serde(default)]
     pub location: LocationConfig,
     #[serde(default)]
@@ -116,11 +119,16 @@ pub struct Config {
     pub wallpaper: WallpaperConfig,
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
             theme_path: None,
             mode: ScheduleMode::Solar,
+            paused: false,
             location: LocationConfig::default(),
             schedule: CustomScheduleConfig::default(),
             wallpaper: WallpaperConfig::default(),
@@ -151,14 +159,6 @@ pub fn cache_dir() -> Result<PathBuf> {
         Ok(PathBuf::from(dir).join("ddw").join("themes"))
     } else {
         Ok(home_dir()?.join(".cache").join("ddw").join("themes"))
-    }
-}
-
-pub fn themes_library_dir() -> Result<PathBuf> {
-    if let Some(dir) = env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-        Ok(PathBuf::from(dir).join("ddw").join("themes"))
-    } else {
-        Ok(home_dir()?.join(".local").join("share").join("ddw").join("themes"))
     }
 }
 
@@ -215,8 +215,9 @@ impl Config {
     pub fn save_to(&self, path: &Path) -> Result<()> {
         self.validate()?;
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("failed to create config directory {}", parent.display()))?;
+            fs::create_dir_all(parent).with_context(|| {
+                format!("failed to create config directory {}", parent.display())
+            })?;
         }
         let content = toml::to_string_pretty(self).context("failed to serialize config")?;
         let tmp = path.with_extension("toml.tmp");
@@ -238,9 +239,11 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.toml");
 
-        let mut cfg = Config::default();
-        cfg.theme_path = Some(PathBuf::from("/home/user/Themes/Mojave_Desert.ddw"));
-        cfg.mode = ScheduleMode::Schedule;
+        let mut cfg = Config {
+            theme_path: Some(PathBuf::from("/home/user/Themes/Mojave_Desert.ddw")),
+            mode: ScheduleMode::Schedule,
+            ..Config::default()
+        };
         cfg.location.latitude = 31.2304;
         cfg.location.longitude = 121.4737;
         cfg.schedule.sunrise = "06:15".to_string();
@@ -252,7 +255,10 @@ mod tests {
         assert_eq!(loaded.theme_path, cfg.theme_path);
         assert_eq!(loaded.mode, ScheduleMode::Schedule);
         assert_eq!(loaded.schedule.sunrise, "06:15");
-        assert_eq!(loaded.wallpaper.fill_mode.as_deref(), Some("preserveAspectCrop"));
+        assert_eq!(
+            loaded.wallpaper.fill_mode.as_deref(),
+            Some("preserveAspectCrop")
+        );
         assert!(loaded.wallpaper.sync_lock_screen);
         assert!(loaded.wallpaper.sync_login_screen);
 

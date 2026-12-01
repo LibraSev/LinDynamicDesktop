@@ -33,7 +33,8 @@ pub fn fetch_ip_location() -> Result<GeoLocation> {
     if let Ok(loc) = query_ipwhois() {
         return Ok(loc);
     }
-    query_ip_api().context("failed to determine location via IP geolocation (check network connection)")
+    query_ip_api()
+        .context("failed to determine location via IP geolocation (check network connection)")
 }
 
 fn query_ipwhois() -> Result<GeoLocation> {
@@ -42,7 +43,9 @@ fn query_ipwhois() -> Result<GeoLocation> {
     if resp.success == Some(false) {
         bail!("ipwho.is returned success=false");
     }
-    let latitude = resp.latitude.context("missing latitude in ipwho.is response")?;
+    let latitude = resp
+        .latitude
+        .context("missing latitude in ipwho.is response")?;
     let longitude = resp
         .longitude
         .context("missing longitude in ipwho.is response")?;
