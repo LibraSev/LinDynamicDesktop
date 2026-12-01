@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from backend import (
+from .backend import (
     DdwCli,
     DdwCliError,
     WorkerTask,
@@ -48,7 +48,7 @@ class ImportThemeDialog(QDialog):
         layout.setSpacing(12)
 
         desc = QLabel(
-            "选择 WinDynamicDesktop 格式的 <b>.ddw</b> 压缩包，或包含 <code>theme.json</code> 的已解压主题目录。"
+            "选择 WinDynamicDesktop 格式的 <b>.ddw</b> 压缩包，或已解压的主题目录（含 <code>theme.json</code>\n或与主题同名的 <code>.json</code> 描述文件）。"
         )
         desc.setWordWrap(True)
         layout.addWidget(desc)
@@ -106,7 +106,7 @@ class ImportThemeDialog(QDialog):
     def _browse_dir(self) -> None:
         dir_path = QFileDialog.getExistingDirectory(
             self,
-            "选择包含 theme.json 的主题目录",
+            "选择主题目录（含主题描述 JSON）",
             str(Path.home()),
         )
         if dir_path:
@@ -125,7 +125,7 @@ class ImportThemeDialog(QDialog):
             QMessageBox.warning(
                 self,
                 "无效的主题",
-                "所选路径既不是 .ddw 文件，也不是包含 theme.json 的主题目录。",
+                "所选路径既不是 .ddw 压缩包，也不是包含主题描述 JSON 的目录。",
             )
             return
         self.accept()

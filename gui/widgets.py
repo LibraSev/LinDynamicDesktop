@@ -29,6 +29,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from . import imagecache
+
 SEGMENT_META: dict[str, tuple[str, str]] = {
     "sunrise": ("日出", "#f59e0b"),
     "day": ("白天", "#38bdf8"),
@@ -47,8 +49,11 @@ def format_iso_hhmm(iso_str: str | None) -> str:
         return iso_str
 
 
-def create_app_icon() -> QIcon:
-    """Create a crisp sun/moon split desktop wallpaper icon for window & tray."""
+def create_app_icon(segment: str | None = None, dimmed: bool = False) -> QIcon:
+    """Create a crisp sun/moon split desktop wallpaper icon for window & tray.
+
+    `segment` 会在右下角点一个时段色环（托盘图标用），`dimmed` 用于"已暂停"状态。
+    """
     size = 64
     pm = QPixmap(size, size)
     pm.fill(Qt.GlobalColor.transparent)
@@ -100,6 +105,22 @@ def create_app_icon() -> QIcon:
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.setPen(QPen(QColor(255, 255, 255, 60), 1.5))
     painter.drawRoundedRect(rect, 14, 14)
+
+    # 时段色环：托盘图标上用一小块颜色告诉用户当前处于哪一段
+    if segment and segment in SEGMENT_META:
+        _label, hex_color = SEGMENT_META[segment]
+        painter.setPen(QPen(QColor(15, 23, 42, 200), 2.0))
+        painter.setBrush(QColor(hex_color))
+        painter.drawEllipse(QPointF(size - 13, size - 13), 7.0, 7.0)
+
+    # 暂停态：整体压暗 + 一道斜杠
+    if dimmed:
+        painter.setBrush(QColor(15, 23, 42, 150))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawRoundedRect(rect, 14, 14)
+        painter.setPen(QPen(QColor(248, 250, 252, 220), 5.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(QPointF(18, 46), QPointF(46, 18))
+
     painter.end()
 
     return QIcon(pm)
@@ -171,20 +192,12 @@ def create_split_pixmap(
 
 
 def _load_cropped_pixmap(path: Path | None, width: int, height: int) -> QPixmap | None:
-    if path is None or not path.is_file():
-        return None
-    src = QPixmap(str(path))
-    if src.isNull():
-        return None
-    scaled = src.scaled(
-        width,
-        height,
-        Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-        Qt.TransformationMode.SmoothTransformation,
-    )
-    x = max(0, (scaled.width() - width) // 2)
-    y = max(0, (scaled.height() - height) // 2)
-    return scaled.copy(x, y, width, height)
+    """按目标尺寸居中等比裁剪。
+
+    实际解码走 imagecache：它用 QImageReader 在解码阶段就缩放，
+    避免把每张 4K JPEG 全量解码后再缩——那是时间线卡顿的根源。
+    """
+    return imagecache.load_thumb(path, width, height)
 
 
 class WallpaperPreviewCanvas(QWidget):
@@ -313,7 +326,13 @@ class TimelineSliceButton(QPushButton):
 
     slice_selected = pyqtSignal(int)
 
-    def __init__(self, index: int, entry: dict[str, Any], parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        index: int,
+        entry: dict[str, Any],
+        parent: QWidget | None = None,
+        thumbnail: QPixmap | None = None,
+    ) -> None:
         super().__init__(parent)
         self.index = index
         self.entry = entry
@@ -331,16 +350,13 @@ class TimelineSliceButton(QPushButton):
         layout.setContentsMargins(5, 5, 5, 5)
         layout.setSpacing(3)
 
-        thumb_label = QLabel()
-        thumb_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        thumb_label.setFixedSize(96, 54)
-        img_path = Path(entry["image_path"]) if entry.get("image_path") else None
-        pm = _load_cropped_pixmap(img_path, 96, 54)
-        if pm is not None:
-            thumb_label.setPixmap(pm)
-        else:
-            thumb_label.setText(f"#{entry.get('image_id', '?')}")
-        layout.addWidget(thumb_label)
+        self._thumb_label = QLabel()
+        self._thumb_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._thumb_label.setFixedSize(96, 54)
+        self._thumb_label.setText(f"#{entry.get('image_id', '?')}")
+        layout.addWidget(self._thumb_label)
+        if thumbnail is not None:
+            self.set_thumbnail(thumbnail)
 
         time_label = QLabel(f"{start_hhmm}–{end_hhmm}")
         time_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -378,6 +394,10 @@ class TimelineSliceButton(QPushButton):
             f"{seg_label} | {start_hhmm} ~ {end_hhmm}\n{entry.get('image_filename', '')}"
         )
         self.clicked.connect(lambda: self.slice_selected.emit(self.index))
+
+    def set_thumbnail(self, pixmap: QPixmap) -> None:
+        self._thumb_label.setText("")
+        self._thumb_label.setPixmap(pixmap)
 
 
 class TimelineStripWidget(QFrame):
@@ -430,6 +450,14 @@ class TimelineStripWidget(QFrame):
                 current_index = idx
         self._row.addStretch(1)
 
+        # 命中缓存的立刻贴上（微秒级），未命中的留给调用方异步补齐。
+        for button in self._buttons:
+            raw = button.entry.get("image_path")
+            if raw:
+                hit = imagecache.peek(Path(raw), 96, 54)
+                if hit is not None:
+                    button.set_thumbnail(hit)
+
         if self._buttons:
             self.select_index(current_index, emit=False)
         return current_index
@@ -442,6 +470,23 @@ class TimelineStripWidget(QFrame):
         self._scroll.ensureWidgetVisible(self._buttons[index], 30, 0)
         if emit:
             self.slice_selected.emit(index)
+
+    def thumbnail_jobs(self, width: int = 96, height: int = 54) -> list[tuple[int, Path, int, int]]:
+        """需要解码的 (下标, 路径, 宽, 高)。
+
+        解码必须离开主线程：单张 4K JPEG 即使走 DCT 缩放也要 ~100ms，
+        16 格同步解码会让窗口硬卡 1.5 秒。线程里只能产出 QImage。
+        """
+        jobs: list[tuple[int, Path, int, int]] = []
+        for button in self._buttons:
+            raw = button.entry.get("image_path")
+            if raw:
+                jobs.append((button.index, Path(raw), width, height))
+        return jobs
+
+    def apply_thumbnail(self, index: int, pixmap: QPixmap) -> None:
+        if 0 <= index < len(self._buttons):
+            self._buttons[index].set_thumbnail(pixmap)
 
     def _on_clicked(self, index: int) -> None:
         self.select_index(index, emit=True)
