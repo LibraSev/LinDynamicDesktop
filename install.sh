@@ -219,6 +219,17 @@ fi
 # ---------------------------------------------------------------------------
 echo
 info "完成"
+case ":$PATH:" in
+  *":$BIN_DIR:"*) ;;
+  *)
+    warn "$BIN_DIR 不在 PATH 中，所以直接敲 \`ddw\` 会提示找不到命令"
+    echo "    临时生效：export PATH=\"$BIN_DIR:\$PATH\""
+    echo "    bash/zsh：echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.bashrc"
+    echo "    fish：    fish_add_path \$HOME/.local/bin"
+    echo "    （桌面菜单里的 DDW 图标不受影响，它用的是绝对路径）"
+    echo
+    ;;
+esac
 cat <<EOF
   下一步：
     1) 准备一个 .ddw 主题包（WinDynamicDesktop 格式）

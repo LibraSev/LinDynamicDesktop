@@ -50,6 +50,16 @@ sudo pacman -S rust python-pyqt6 qt6-wayland
 安装内容：`~/.local/bin/ddw`、`~/.local/bin/ddw-gui`、`~/.local/lib/ddw/gui/`、
 `~/.local/share/applications/ddw-gui.desktop`、`~/.local/share/icons/.../ddw.svg`。
 
+如果 `~/.local/bin` 不在你的 `PATH` 里（很多 Arch 默认配置都不含），直接敲 `ddw`
+会提示找不到命令。脚本会检测并提示，手动加一行即可：
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc   # bash
+fish_add_path $HOME/.local/bin                            # fish
+```
+
+桌面菜单里的「DDW 动态桌面」不受影响——`.desktop` 里写的是绝对路径。
+
 手动安装也可以：
 
 ```bash
