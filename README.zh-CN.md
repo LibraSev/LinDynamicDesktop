@@ -197,6 +197,18 @@ systemctl --user status ddw.service
 journalctl --user -u ddw.service -n 50
 ```
 
+### 开机自启（设置 → 服务）
+
+勾选「开机自启（守护进程）」等价于 `systemctl --user enable ddw.service`：只建立登录
+自启的符号链接，不会立刻启动进程；取消勾选（`disable`）也不会停掉正在运行的守护进程
+——启停请用同一页的「启动 / 停止」。
+
+它与 `install.sh --autostart` 是两套机制：后者生成 `~/.config/autostart/ddw-gui.desktop`，
+登录后打开图形界面窗口。按需选择，也可以同时使用。
+
+状态栏、设置页与托盘共用同一套判定：pid 文件指向存活的 `ddw` **或** systemd 报告单元
+active 即算「运行中」；systemd 不可达时三处统一显示「状态未知」，不再各说一套。
+
 ## 故障排查
 
 | 现象 | 原因与处理 |
@@ -246,7 +258,7 @@ DDW_LANG=zh-CN
 ```bash
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test                       # 28 个单测
+cargo test                       # 31 个单测
 /usr/bin/python3 -m compileall -q gui
 
 ./verify/isolated-cli-smoke.sh   # 隔离环境跑 CLI（真实系统零写入）
@@ -254,6 +266,7 @@ cargo test                       # 28 个单测
 ./verify/check-desktop-integration.sh   # 图标/启动器集成（必须在真实图形会话里跑）
 ./verify/check-i18n.sh           # 词表校验：key 对齐、占位符、未使用项
 ./verify/check-theme-colors.sh   # 禁止 stylesheet 里硬编码颜色
+./verify/check-service-status.py # 守护进程状态模型：状态栏/设置页/托盘结论一致
 ./verify/make-screenshot.py <主题> docs/screenshot.png --lang zh-CN
 ./verify/make-screenshot.py <主题> docs/screenshot-en.png --lang en
 ```

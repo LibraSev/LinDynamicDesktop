@@ -70,6 +70,7 @@ class MainWindow(QMainWindow):
 
         self._selected: ThemeEntry | None = None
         self._active_payload: dict[str, Any] | None = None
+        self._service_status: backend.ServiceStatus | None = None
         self._preview_pin: int | None = None
         self._info_token = 0
         self._really_quit = False
@@ -113,6 +114,7 @@ class MainWindow(QMainWindow):
         self._refresh_timer = QTimer(self)
         self._refresh_timer.setInterval(30_000)
         self._refresh_timer.timeout.connect(self._refresh_active_async)
+        self._refresh_timer.timeout.connect(self._refresh_service_status_async)
         self._refresh_timer.start()
 
         self._reload_themes()
@@ -162,6 +164,8 @@ class MainWindow(QMainWindow):
         self.statusBar().addWidget(self._status_note, 1)
 
         self._daemon_label = QLabel(tr("gui.status.daemon_checking"))
+        self._theme_label = QLabel("")
+        self._theme_label.setVisible(False)
         self._service_label = QLabel("")
         self._countdown_label = QLabel("")
         self._paused_label = QLabel("")
@@ -171,6 +175,7 @@ class MainWindow(QMainWindow):
         for widget in (
             self._countdown_label,
             self._paused_label,
+            self._theme_label,
             self._daemon_label,
             self._service_label,
         ):
@@ -614,8 +619,10 @@ class MainWindow(QMainWindow):
         if path is None:
             cfg = backend.load_config()
             path = Path(cfg.theme_path) if cfg.theme_path else None
+        # 「未配置主题」有自己的格子，绝不能占用守护进程格（否则 30s 定时器会反复覆盖状态）。
+        self._theme_label.setText(tr("gui.status.no_theme") if path is None else "")
+        self._theme_label.setVisible(path is None)
         if path is None:
-            self._daemon_label.setText(tr("gui.status.no_theme"))
             return
 
         def work() -> dict[str, Any]:
@@ -654,8 +661,10 @@ class MainWindow(QMainWindow):
             )
             if self._tray is not None:
                 self._tray.set_paused(paused)
-            if paused and not backend.query_service_status().pid_is_ddw:
+            # 用缓存的快照判断，别在 GUI 线程里再跑一次 systemctl（最坏卡 10s）。
+            if paused and (self._service_status is None or not self._service_status.running):
                 self._status_note.setText(tr("gui.status.paused_no_daemon"))
+            self._refresh_service_status_async()
 
         self._run(work, done, self._show_error)
 
@@ -723,27 +732,36 @@ class MainWindow(QMainWindow):
             backend.reveal_in_file_manager(entry.path)
 
     def _refresh_service_status_async(self) -> None:
-        self._run(backend.query_service_status, self._on_service_status, lambda _m: None)
+        self._run(
+            backend.query_service_status,
+            self._on_service_status,
+            self._on_service_error,
+        )
 
     def _on_service_status(self, status: backend.ServiceStatus) -> None:
-        if status.pid_is_ddw:
-            self._daemon_label.setText(tr("gui.status.daemon_running", pid=status.daemon_pid))
-        elif status.installed:
-            self._daemon_label.setText(tr("gui.status.daemon_stopped"))
-        else:
-            self._daemon_label.setText(tr("gui.status.daemon_not_installed"))
+        self._service_status = status
+        self._daemon_label.setText(backend.format_daemon_state(status, "bar"))
         if status.installed:
             self._service_label.setText(
                 tr(
                     "gui.status.service",
-                    active=status.active_state,
-                    enabled=status.enabled_state,
+                    active=backend.localize_service_state(status.active_state),
+                    enabled=backend.localize_service_state(status.enabled_state),
                 )
             )
         else:
             self._service_label.setText("")
-        if self._tray is not None and self._active_payload:
-            self._tray.set_paused(bool(self._active_payload.get("paused")))
+        if self._tray is not None:
+            self._tray.set_daemon_state(backend.format_daemon_state(status, "tray"))
+            if self._active_payload:
+                self._tray.set_paused(bool(self._active_payload.get("paused")))
+
+    def _on_service_error(self, _message: str) -> None:
+        self._service_status = None
+        self._daemon_label.setText(tr("gui.status.daemon_unknown"))
+        self._service_label.setText("")
+        if self._tray is not None:
+            self._tray.set_daemon_state(tr("gui.status.daemon_unknown"))
 
     def _service_install(self) -> None:
         self._run(
@@ -775,7 +793,10 @@ class MainWindow(QMainWindow):
     def _open_settings(self) -> None:
         dialog = SettingsDialog(self._cli, self)
         dialog.config_saved.connect(self._on_config_saved)
+        dialog.service_changed.connect(self._refresh_service_status_async)
         dialog.exec()
+        # 对话框里可能点了启动/停止/自启，关掉后无条件对齐一次状态栏。
+        self._refresh_service_status_async()
 
     def _on_config_saved(self) -> None:
         self._status_note.setText(tr("gui.status.settings_saved"))

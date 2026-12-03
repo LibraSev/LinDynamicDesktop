@@ -19,8 +19,13 @@
 |---|---|---|---|---|
 | 1 | `ddw-gui` | 窗口出现；**启动器里、任务栏里、托盘里都显示双色日月图标**（不是默认文件图标） | ☐ | 图标不显示先跑 `./verify/check-desktop-integration.sh` |
 | 1b | `DDW_LANG=en ddw-gui` 与 `DDW_LANG=zh-CN ddw-gui` 各启动一次 | 窗口标题、菜单、按钮、托盘、设置对话框全部为对应语言；`ddw info` 输出同步切换 | ☐ | 语言在进程启动时读取，需重启 |
-| 1c | `./verify/check-i18n.sh` 与 `./verify/check-theme-colors.sh` | 两者均 0 失败 | ☐ | 新增文案/颜色后必跑 |
+| 1c | `./verify/check-i18n.sh`、`./verify/check-theme-colors.sh` 与 `./verify/check-service-status.py` | 三者均 0 失败 | ☐ | 新增文案/颜色/状态后必跑 |
 | 1d | 设置 → 外观 → 主题选「深色」 | 菜单栏、托盘菜单、24 小时时间线、太阳条、徽章全部变深色，无浅色块；切换后立即生效 | ☐ | 再切「浅色」与「跟随系统」各验证一次 |
+| 1e | 设置 → 服务 → 勾选「开机自启（守护进程）」 | `systemctl --user is-enabled ddw.service` 变 `enabled`；重登后守护进程自动在后台运行、不弹窗口 | ☐ | 只建登录符号链接，不会立刻启动 |
+| 1f | 取消勾选 | 变 `disabled`，**当前运行中的守护进程不被停止** | ☐ | 启停用同一页的「启动 / 停止」 |
+| 1g | 未安装服务时打开设置 → 服务 | 自启开关禁用，提示「请先安装服务。」 | ☐ | 先 `ddw service uninstall` 再开设置 |
+| 1h | 三处状态一致性：运行中执行 `rm -f $XDG_RUNTIME_DIR/ddw.pid` | 状态栏、设置页、托盘菜单都仍显示「运行中」（systemd 说 active） | ☐ | 之后 `systemctl --user restart ddw.service` |
+| 1i | 无主题时观察状态栏 | 「未配置主题」出现在自己的格子，守护进程格仍显示真实状态 | ☐ | 30s 定时器不得覆盖守护进程格 |
 | 2 | 选中 Zelda（元数据名为主题名） | 不冻结；预览与 20 格时间线在数秒内出现 | ☐ | 首次要解压，记录秒数 |
 | 3 | 点时间线第 3 格 | 预览与说明文字变化，**桌面壁纸不变** | ☐ | |
 | 4 | 点「立即应用当前时段」 | 桌面壁纸变化（< 2s） | ☐ | |

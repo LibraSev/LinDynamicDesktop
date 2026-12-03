@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use chrono::NaiveTime;
 use serde::{Deserialize, Serialize};
 use std::env;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -160,12 +161,25 @@ pub fn home_dir() -> Result<PathBuf> {
         .context("HOME environment variable is not set")
 }
 
-pub fn config_dir() -> Result<PathBuf> {
-    if let Some(dir) = env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-        Ok(PathBuf::from(dir).join("ddw"))
-    } else {
-        Ok(home_dir()?.join(".config").join("ddw"))
+/// `$XDG_CONFIG_HOME`，未设置时回退 `$HOME/.config`。
+/// systemd 用户单元也读这个变量，路径工具必须一致，否则会出现「GUI 说未安装 / systemctl 说 active」。
+pub fn xdg_config_home() -> Result<PathBuf> {
+    let home = home_dir()?;
+    Ok(config_home_from(
+        env::var_os("XDG_CONFIG_HOME").as_deref(),
+        &home,
+    ))
+}
+
+fn config_home_from(xdg: Option<&OsStr>, home: &Path) -> PathBuf {
+    match xdg.filter(|value| !value.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => home.join(".config"),
     }
+}
+
+pub fn config_dir() -> Result<PathBuf> {
+    Ok(xdg_config_home()?.join("ddw"))
 }
 
 pub fn config_path() -> Result<PathBuf> {
@@ -285,6 +299,24 @@ mod tests {
         assert!(loaded.wallpaper.sync_login_screen);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn config_home_prefers_xdg_config_home() {
+        let home = Path::new("/home/tester");
+        assert_eq!(
+            config_home_from(Some(OsStr::new("/tmp/xdg")), home),
+            PathBuf::from("/tmp/xdg")
+        );
+        // 空字符串按未设置处理，与 XDG 规范一致。
+        assert_eq!(
+            config_home_from(Some(OsStr::new("")), home),
+            PathBuf::from("/home/tester/.config")
+        );
+        assert_eq!(
+            config_home_from(None, home),
+            PathBuf::from("/home/tester/.config")
+        );
     }
 
     #[test]

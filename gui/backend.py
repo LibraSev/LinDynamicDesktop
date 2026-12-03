@@ -27,6 +27,42 @@ DEFAULT_TRANSITION_MINUTES = 60
 DEFAULT_LOGIN_WALLPAPER_PATH = "/var/lib/ddw/login.jpg"
 SERVICE_NAME = "ddw.service"
 
+# 守护进程状态的唯一判定结果（状态栏 / 设置页 / 托盘共用，避免三处各说一套）
+DAEMON_RUNNING = "running"
+DAEMON_STOPPED = "stopped"
+DAEMON_NOT_INSTALLED = "not_installed"
+DAEMON_UNKNOWN = "unknown"
+
+# systemd 会输出的词；只接受白名单，其余（含 stderr 原文）一律视为 unknown。
+_RUNNING_STATES = frozenset({"active", "activating", "reloading"})
+_ACTIVE_STATES = frozenset(
+    {"active", "activating", "reloading", "inactive", "deactivating", "failed"}
+)
+_ENABLED_STATES = frozenset(
+    {"enabled", "enabled-runtime", "static", "disabled", "masked"}
+)
+_BUS_ERROR_HINTS = (
+    "failed to connect to user scope bus",
+    "failed to connect to bus",
+    "no medium found",
+)
+
+SERVICE_STATE_KEYS: dict[str, str] = {
+    "active": "gui.svcstate.active",
+    "activating": "gui.svcstate.activating",
+    "reloading": "gui.svcstate.reloading",
+    "inactive": "gui.svcstate.inactive",
+    "deactivating": "gui.svcstate.deactivating",
+    "failed": "gui.svcstate.failed",
+    "enabled": "gui.svcstate.enabled",
+    "enabled-runtime": "gui.svcstate.enabled_runtime",
+    "static": "gui.svcstate.static",
+    "disabled": "gui.svcstate.disabled",
+    "masked": "gui.svcstate.masked",
+    "not-installed": "gui.svcstate.not_installed",
+    "unknown": "gui.svcstate.unknown",
+}
+
 # 只存词表 key，显示时再 tr()：模块导入早于语言初始化，不能在这里固化译文。
 CITY_PRESETS: list[tuple[str, float, float]] = [
     ("gui.city.beijing", 39.9042, 116.4074),
@@ -109,6 +145,67 @@ class ServiceStatus:
     unit_path: Path
     pid_is_ddw: bool = False
 
+    @property
+    def running(self) -> bool:
+        """systemd 说 active 也算运行中：pid 文件可能因会话不同而读不到。"""
+        return self.pid_is_ddw or self.active_state in _RUNNING_STATES
+
+    @property
+    def daemon_state(self) -> str:
+        if self.running:
+            return DAEMON_RUNNING
+        if not self.installed:
+            return DAEMON_NOT_INSTALLED
+        if self.active_state == "unknown":
+            return DAEMON_UNKNOWN
+        return DAEMON_STOPPED
+
+    @property
+    def autostart_enabled(self) -> bool:
+        return self.enabled_state == "enabled"
+
+    @property
+    def autostart_can_toggle(self) -> bool:
+        return self.installed and self.enabled_state not in (
+            "static",
+            "masked",
+            "not-installed",
+            "unknown",
+        )
+
+
+def localize_service_state(state: str) -> str:
+    """把 systemd 的英文状态词换成当前语言；未知词原样返回。"""
+    key = SERVICE_STATE_KEYS.get(state)
+    return tr(key) if key else state
+
+
+def format_daemon_state(status: ServiceStatus, surface: str = "bar") -> str:
+    """三处共用的守护进程文案。surface 只影响详略，结论永远一致。"""
+    state = status.daemon_state
+    settings = surface == "settings"
+    if state == DAEMON_RUNNING:
+        if status.pid_is_ddw and status.daemon_pid:
+            key = (
+                "gui.settings.running_with_pid"
+                if settings
+                else "gui.status.daemon_running"
+            )
+            return tr(key, pid=status.daemon_pid)
+        key = (
+            "gui.settings.running_nopid" if settings else "gui.status.daemon_running_nopid"
+        )
+        return tr(key)
+    if state == DAEMON_STOPPED:
+        return tr("gui.settings.not_running" if settings else "gui.status.daemon_stopped")
+    if state == DAEMON_NOT_INSTALLED:
+        return tr(
+            "gui.settings.not_installed" if settings else "gui.status.daemon_not_installed"
+        )
+    return tr(
+        "gui.settings.running_unknown" if settings else "gui.status.daemon_unknown"
+    )
+
 
 def config_dir() -> Path:
     xdg = os.environ.get("XDG_CONFIG_HOME")
@@ -143,7 +240,10 @@ def pid_path() -> Path:
 
 
 def user_unit_path() -> Path:
-    return Path.home() / ".config" / "systemd" / "user" / SERVICE_NAME
+    # 与 src/service.rs 对齐：systemd --user 读的是 $XDG_CONFIG_HOME/systemd/user。
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg) if xdg else Path.home() / ".config"
+    return base / "systemd" / "user" / SERVICE_NAME
 
 
 def dir_size_bytes(path: Path) -> int:
@@ -660,10 +760,13 @@ def is_ddw_process(pid: int) -> bool:
 
 def query_service_status() -> ServiceStatus:
     unit = user_unit_path()
-    installed = unit.is_file()
-
-    active_state = _run_systemctl_state(["is-active", SERVICE_NAME], default="unknown")
-    enabled_state = _run_systemctl_state(["is-enabled", SERVICE_NAME], default="disabled")
+    active_state = _query_active_state()
+    enabled_state = _query_enabled_state(unit)
+    installed = (
+        unit.is_file()
+        or enabled_state not in ("not-installed", "unknown")
+        or active_state in _RUNNING_STATES
+    )
 
     daemon_pid: int | None = None
     pid_running = False
@@ -695,7 +798,8 @@ def query_service_status() -> ServiceStatus:
     )
 
 
-def _run_systemctl_state(args: list[str], default: str) -> str:
+def _run_systemctl_query(args: list[str]) -> str:
+    """只取 stdout 首行；失败返回空串。stderr 绝不能当成状态显示。"""
     try:
         proc = subprocess.run(
             ["systemctl", "--user", *args],
@@ -704,25 +808,94 @@ def _run_systemctl_state(args: list[str], default: str) -> str:
             timeout=5,
             check=False,
         )
-        out = proc.stdout.strip() or proc.stderr.strip()
-        return out.splitlines()[0] if out else default
-    except OSError:
-        return default
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    out = proc.stdout.strip()
+    return out.splitlines()[0].strip() if out else ""
+
+
+def _query_active_state() -> str:
+    state = _run_systemctl_query(["is-active", SERVICE_NAME])
+    return state if state in _ACTIVE_STATES else "unknown"
+
+
+def _query_enabled_state(unit: Path) -> str:
+    state = _run_systemctl_query(["is-enabled", SERVICE_NAME])
+    if state in _ENABLED_STATES:
+        return state
+    # systemd 用户实例不可用时（无 DBus / 非图形会话）退回符号链接判断。
+    if _has_wants_symlink(unit.parent):
+        return "enabled"
+    if not unit.is_file():
+        return "not-installed"
+    return "unknown"
+
+
+def _has_wants_symlink(unit_dir: Path) -> bool:
+    for wants in unit_dir.glob("*.wants"):
+        link = wants / SERVICE_NAME
+        if link.is_symlink() or link.exists():
+            return True
+    return False
+
+
+def _friendly_systemctl_error(action: str, stderr: str) -> str:
+    detail = (stderr.strip().splitlines() or [""])[0].strip()
+    if any(hint in detail.lower() for hint in _BUS_ERROR_HINTS):
+        return tr("gui.error.systemd_no_bus")
+    return tr(
+        "gui.error.systemctl",
+        action=action,
+        error=detail or localize_service_state("unknown"),
+    )
+
+
+def systemd_available() -> bool:
+    return shutil.which("systemctl") is not None
+
+
+def set_service_enabled(enabled: bool) -> str:
+    """登录自启：只 enable/disable 单元，不启动进程，也不停止正在运行的守护进程。"""
+    action = "enable" if enabled else "disable"
+    if shutil.which("systemctl") is None:
+        raise DdwCliError(tr("gui.error.systemd_no_bus"))
+    try:
+        proc = subprocess.run(
+            ["systemctl", "--user", action, SERVICE_NAME],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise DdwCliError(tr("gui.error.systemctl_timeout", action=action)) from exc
+    except OSError as exc:
+        raise DdwCliError(tr("gui.error.systemctl", action=action, error=exc)) from exc
+    if proc.returncode != 0:
+        raise DdwCliError(
+            _friendly_systemctl_error(action, proc.stderr.strip() or proc.stdout.strip())
+        )
+    return tr("gui.settings.autostart.on" if enabled else "gui.settings.autostart.off")
 
 
 def control_user_service(action: str) -> str:
     if action not in ("start", "stop", "restart"):
         raise ValueError(f"Unsupported systemctl action: {action}")
-    proc = subprocess.run(
-        ["systemctl", "--user", action, SERVICE_NAME],
-        capture_output=True,
-        text=True,
-        timeout=15,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            ["systemctl", "--user", action, SERVICE_NAME],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise DdwCliError(tr("gui.error.systemctl_timeout", action=action)) from exc
+    except OSError as exc:
+        raise DdwCliError(tr("gui.error.systemctl", action=action, error=exc)) from exc
     if proc.returncode != 0:
-        msg = proc.stderr.strip() or proc.stdout.strip() or f"exit code {proc.returncode}"
-        raise DdwCliError(tr("gui.error.systemctl", action=action, error=msg))
+        detail = proc.stderr.strip() or proc.stdout.strip()
+        raise DdwCliError(_friendly_systemctl_error(action, detail))
     return proc.stdout.strip() or tr("gui.status.systemctl_done", action=action, unit=SERVICE_NAME)
 
 
@@ -740,6 +913,8 @@ def fetch_service_logs(lines: int = 50) -> str:
             return out
         err = proc.stderr.strip()
         return err or tr("gui.log.empty")
+    except subprocess.TimeoutExpired:
+        return tr("gui.error.systemctl_timeout", action="journalctl")
     except OSError as exc:
         return tr("gui.log.journalctl_failed", error=exc)
 

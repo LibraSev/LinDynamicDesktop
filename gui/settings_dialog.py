@@ -50,12 +50,14 @@ LANGUAGE_OPTIONS: list[tuple[str, str]] = [
 
 class SettingsDialog(QDialog):
     config_saved = pyqtSignal()
+    service_changed = pyqtSignal()
 
     def __init__(self, cli: DdwCli, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._cli = cli
         self._pending: dict[WorkerTask, tuple] = {}
         self._workers: set[WorkerTask] = set()
+        self._autostart_busy = False
         self.setWindowTitle(tr("gui.settings.title"))
         self.setMinimumWidth(620)
 
@@ -76,6 +78,7 @@ class SettingsDialog(QDialog):
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("gui.common.cancel"))
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
+        self._buttons = buttons
         layout.addWidget(buttons)
 
         self._load_values()
@@ -227,9 +230,20 @@ class SettingsDialog(QDialog):
 
         status_box = QGroupBox(tr("gui.settings.group.service"))
         status_layout = QVBoxLayout(status_box)
-        self._service_status = QLabel()
-        self._service_status.setWordWrap(True)
-        status_layout.addWidget(self._service_status)
+        self._service_status_label = QLabel()
+        self._service_status_label.setWordWrap(True)
+        status_layout.addWidget(self._service_status_label)
+
+        self._autostart_check = QCheckBox(tr("gui.settings.autostart.label"))
+        self._autostart_check.toggled.connect(self._on_autostart_toggled)
+        status_layout.addWidget(self._autostart_check)
+
+        self._autostart_hint = QLabel(tr("gui.settings.autostart.hint"))
+        self._autostart_hint.setWordWrap(True)
+        self._autostart_hint.setStyleSheet(
+            f"color: {theme.colors()['placeholder']}; font-size: 11px;"
+        )
+        status_layout.addWidget(self._autostart_hint)
 
         row = QHBoxLayout()
         for label_key, action in (
@@ -256,7 +270,7 @@ class SettingsDialog(QDialog):
         outer.addWidget(status_box)
 
         outer.addStretch(1)
-        self._refresh_service_status()
+        self._refresh_service_status_async()
         return page
 
     # ---- 数据绑定 ----
@@ -324,26 +338,98 @@ class SettingsDialog(QDialog):
                 f"color: {theme.colors()['status_warn']}; font-weight: 600;"
             )
 
-    def _refresh_service_status(self) -> None:
-        status = backend.query_service_status()
-        if not status.installed:
-            self._service_status.setText(
-                tr("gui.settings.service_not_installed", path=status.unit_path)
-            )
-            return
-        if status.pid_is_ddw:
-            running = tr("gui.settings.running_with_pid", pid=status.daemon_pid)
-        else:
-            running = tr("gui.settings.not_running")
-        self._service_status.setText(
-            tr(
-                "gui.settings.service_status",
-                path=status.unit_path,
-                active=status.active_state,
-                enabled=status.enabled_state,
-                running=running,
-            )
+    def _refresh_service_status_async(self) -> None:
+        self._service_status_label.setText(tr("gui.settings.service_checking"))
+        self._run(
+            backend.query_service_status,
+            self._apply_service_status,
+            self._on_service_status_error,
         )
+
+    def _apply_service_status(self, status: backend.ServiceStatus) -> None:
+        self._service_status = status
+        if not status.installed:
+            text = tr("gui.settings.service_not_installed", path=status.unit_path)
+            # 手动 `ddw daemon`（没装单元）也算在跑，这里必须和状态栏给出同一结论。
+            if status.running:
+                text += "\n" + backend.format_daemon_state(status, "settings")
+            self._service_status_label.setText(text)
+        else:
+            self._service_status_label.setText(
+                tr(
+                    "gui.settings.service_status",
+                    path=status.unit_path,
+                    active=backend.localize_service_state(status.active_state),
+                    enabled=backend.localize_service_state(status.enabled_state),
+                    running=backend.format_daemon_state(status, "settings"),
+                )
+            )
+        self._sync_autostart_widgets(status)
+
+    def _on_service_status_error(self, _message: str) -> None:
+        self._service_status_label.setText(tr("gui.settings.status_unknown"))
+        self._autostart_check.blockSignals(True)
+        self._autostart_check.setChecked(False)
+        self._autostart_check.blockSignals(False)
+        self._autostart_check.setEnabled(False)
+        self._autostart_hint.setText(tr("gui.settings.autostart.disabled_unknown"))
+
+    def _sync_autostart_widgets(self, status: backend.ServiceStatus) -> None:
+        check = self._autostart_check
+        check.blockSignals(True)
+        check.setChecked(status.autostart_enabled)
+        check.blockSignals(False)
+
+        if not backend.systemd_available():
+            hint_key = "gui.settings.autostart.disabled_no_systemd"
+            can_toggle = False
+        elif not status.installed:
+            hint_key = "gui.settings.autostart.disabled_not_installed"
+            can_toggle = False
+        elif status.enabled_state == "static":
+            hint_key = "gui.settings.autostart.disabled_static"
+            can_toggle = False
+        elif not status.autostart_can_toggle:
+            hint_key = "gui.settings.autostart.disabled_unknown"
+            can_toggle = False
+        elif status.enabled_state == "enabled-runtime":
+            hint_key = "gui.settings.autostart.runtime_only"
+            can_toggle = True
+        else:
+            hint_key = "gui.settings.autostart.hint"
+            can_toggle = True
+
+        check.setEnabled(can_toggle and not self._autostart_busy)
+        self._autostart_hint.setText(tr(hint_key))
+
+    def _on_autostart_toggled(self, checked: bool) -> None:
+        if self._autostart_busy:
+            return
+        self._set_autostart_busy(True)
+
+        def done(_message: object) -> None:
+            self._set_autostart_busy(False)
+            self.service_changed.emit()
+            self._refresh_service_status_async()
+
+        def failed(message: str) -> None:
+            self._set_autostart_busy(False)
+            self._autostart_check.blockSignals(True)
+            self._autostart_check.setChecked(not checked)
+            self._autostart_check.blockSignals(False)
+            QMessageBox.warning(
+                self,
+                tr("gui.settings.service_failed"),
+                tr("gui.settings.autostart.failed", error=message),
+            )
+
+        self._run(lambda: backend.set_service_enabled(checked), done, failed)
+
+    def _set_autostart_busy(self, busy: bool) -> None:
+        """操作期间禁用按钮：done() 只等 5s，避免关窗时销毁仍在跑的 QThread。"""
+        self._autostart_busy = busy
+        self._autostart_check.setEnabled(not busy)
+        self._buttons.setEnabled(not busy)
 
     # ---- 动作 ----
 
@@ -369,7 +455,8 @@ class SettingsDialog(QDialog):
 
     def _service_control(self, action: str) -> None:
         def done(message: object) -> None:
-            self._refresh_service_status()
+            self.service_changed.emit()
+            self._refresh_service_status_async()
             QMessageBox.information(self, tr("gui.settings.service_title"), str(message))
 
         def failed(message: str) -> None:

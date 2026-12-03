@@ -228,6 +228,21 @@ systemctl --user status ddw.service
 journalctl --user -u ddw.service -n 50
 ```
 
+### Autostart (Settings → Service)
+
+The **Start daemon at login** checkbox is exactly `systemctl --user enable ddw.service`:
+it only creates the login symlink. It does not start the daemon right away, and unchecking
+it (`disable`) does not stop a running daemon — use Start/Stop for that.
+
+This is separate from `install.sh --autostart`, which writes
+`~/.config/autostart/ddw-gui.desktop` and opens the GUI window at login. Pick the one that
+matches what you want; both can be used together.
+
+The status bar, the Settings page and the tray icon share one status model: the daemon
+counts as running if the pid file points at a live `ddw` **or** systemd reports the unit
+active. If systemd cannot be reached, they all say "status unknown" instead of guessing
+"not running".
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |
@@ -280,15 +295,15 @@ Notes:
 ```bash
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test                       # 28 unit tests
+cargo test                       # 31 unit tests
 /usr/bin/python3 -m compileall -q gui
 
 ./verify/isolated-cli-smoke.sh   # CLI in an isolated environment (zero writes to the real system)
 ./verify/gui-offscreen-smoke.sh  # GUI self-test and single-instance check under offscreen
 ./verify/check-desktop-integration.sh   # icon/launcher integration (must run in a real graphical session)
 ./verify/check-i18n.sh           # translations: key parity, placeholders, unused keys
-./verify/check-i18n.sh           # translations: key parity, placeholders, unused keys
 ./verify/check-theme-colors.sh   # no hard-coded colors in stylesheets
+./verify/check-service-status.py # daemon state model: bar / settings / tray agree
 ./verify/make-screenshot.py <theme> docs/screenshot.png --lang zh-CN
 ./verify/make-screenshot.py <theme> docs/screenshot-en.png --lang en
 ```

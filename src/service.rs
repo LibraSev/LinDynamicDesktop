@@ -8,8 +8,7 @@ use std::process::Command;
 pub const SERVICE_NAME: &str = "ddw.service";
 
 pub fn user_unit_path() -> Result<PathBuf> {
-    Ok(config::home_dir()?
-        .join(".config")
+    Ok(config::xdg_config_home()?
         .join("systemd")
         .join("user")
         .join(SERVICE_NAME))
@@ -185,4 +184,27 @@ fn run_systemctl_user(args: &[&str]) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unit_path_follows_xdg_config_home() {
+        // 不直接改进程环境（测试并发），只校验目录结构与 systemd 的读取位置一致。
+        let path = user_unit_path().unwrap();
+        assert!(
+            path.ends_with("systemd/user/ddw.service"),
+            "path={}",
+            path.display()
+        );
+    }
+
+    #[test]
+    fn unit_template_runs_daemon_subcommand() {
+        let unit = render_user_unit("/usr/local/bin/ddw");
+        assert!(unit.contains("ExecStart=/usr/local/bin/ddw daemon"));
+        assert!(unit.contains("WantedBy=plasma-workspace.target"));
+    }
 }

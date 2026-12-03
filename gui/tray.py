@@ -35,8 +35,13 @@ class TrayController(QObject):
         self._tray: QSystemTrayIcon | None = None
         self._menu: QMenu | None = None
         self._status_action: QAction | None = None
+        self._daemon_action: QAction | None = None
         self._theme_menu: QMenu | None = None
         self._pause_action: QAction | None = None
+        self._daemon_text = ""
+        self._active_theme_label = ""
+        self._active_segment: str | None = None
+        self._active_next_time: str | None = None
         self._icons = self._build_icons()
         if self._available:
             self._build()
@@ -68,6 +73,8 @@ class TrayController(QObject):
 
         self._status_action = menu.addAction(tr("gui.tray.no_theme"))
         self._status_action.setEnabled(False)
+        self._daemon_action = menu.addAction(tr("gui.status.daemon_checking"))
+        self._daemon_action.setEnabled(False)
         menu.addSeparator()
 
         open_act = menu.addAction(tr("gui.tray.open_window"))
@@ -134,14 +141,35 @@ class TrayController(QObject):
         if self._status_action is not None:
             self._status_action.setText(text)
 
-        tip = tr("gui.tray.tooltip", theme=theme_label)
-        if seg_label:
-            tip = tr("gui.tray.tooltip_segment", tip=tip, segment=seg_label)
-        if next_time:
-            tip = tr("gui.tray.tooltip_next", tip=tip, time=next_time)
-        self._tray.setToolTip(tip)
+        self._active_theme_label = theme_label
+        self._active_segment = segment
+        self._active_next_time = next_time
+        self._refresh_tooltip()
         if self._pause_action is None or not self._pause_action.isChecked():
             self._tray.setIcon(self._icons.get(segment or "", self._icons["default"]))
+
+    def set_daemon_state(self, text: str) -> None:
+        """托盘也显示守护进程状态，与状态栏/设置页同一口径。"""
+        self._daemon_text = text
+        if self._daemon_action is not None:
+            self._daemon_action.setText(text)
+        self._refresh_tooltip()
+
+    def _refresh_tooltip(self) -> None:
+        if self._tray is None:
+            return
+        if self._active_theme_label:
+            tip = tr("gui.tray.tooltip", theme=self._active_theme_label)
+        else:
+            tip = tr("gui.window.title")
+        seg_label = segment_label(self._active_segment)
+        if seg_label:
+            tip = tr("gui.tray.tooltip_segment", tip=tip, segment=seg_label)
+        if self._active_next_time:
+            tip = tr("gui.tray.tooltip_next", tip=tip, time=self._active_next_time)
+        if self._daemon_text:
+            tip = tr("gui.tray.tooltip_daemon", tip=tip, daemon=self._daemon_text)
+        self._tray.setToolTip(tip)
 
     def set_paused(self, paused: bool) -> None:
         if self._pause_action is not None:
