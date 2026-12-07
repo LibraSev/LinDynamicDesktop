@@ -121,7 +121,7 @@ fn apply_desktop_with_retry(abs_path: &Path, cfg: &WallpaperConfig, retry: bool)
     let mut last_err = None;
 
     for attempt in 1..=max_attempts {
-        match apply_desktop_once(abs_path, cfg) {
+        match apply_desktop_once(abs_path, cfg, retry) {
             Ok(()) => return Ok(()),
             Err(e) => {
                 last_err = Some(e);
@@ -173,7 +173,7 @@ fn termination_signal_pending() -> bool {
     }
 }
 
-fn apply_desktop_once(abs_path: &Path, cfg: &WallpaperConfig) -> Result<()> {
+fn apply_desktop_once(abs_path: &Path, cfg: &WallpaperConfig, verify: bool) -> Result<()> {
     let path_str = abs_path
         .to_str()
         .context("wallpaper path contains non-UTF-8 characters")?;
@@ -217,7 +217,56 @@ fn apply_desktop_once(abs_path: &Path, cfg: &WallpaperConfig) -> Result<()> {
         );
     }
 
+    // 只在带重试的路径（守护进程启动阶段）回读校验：那时 plasmashell 的 QML 可能还没加载完，
+    // `desktops()` 是空数组，plasma-apply-wallpaperimage 的脚本空转一圈就以 0 退出。
+    // 登录后守护进程往往比 plasmashell 早几百毫秒启动，正好会撞上这个窗口。
+    // 正常时段切换时 plasmashell 一定已就绪，不做校验，避免把「配置延迟落盘」误判成失败。
+    if verify && cfg.command.is_none() && !desktop_wallpaper_landed(abs_path) {
+        bail!(
+            "plasma-apply-wallpaperimage exited successfully but plasmashell did not pick up {} \
+             (its containments were probably not loaded yet)",
+            abs_path.display()
+        );
+    }
+
     Ok(())
+}
+
+/// 轮询等待 plasmashell 把配置真正落盘；最多约 1 秒，避免拖慢正常切换。
+fn desktop_wallpaper_landed(abs_path: &Path) -> bool {
+    const POLLS: usize = 10;
+    const STEP: Duration = Duration::from_millis(100);
+
+    for attempt in 0..POLLS {
+        if desktop_config_references(abs_path) {
+            return true;
+        }
+        if attempt + 1 < POLLS {
+            thread::sleep(STEP);
+        }
+    }
+    false
+}
+
+fn desktop_config_references(abs_path: &Path) -> bool {
+    // 路径拿不到或文件读不到时不做判定（宁可放行，也不要在非标准环境里误报失败）。
+    let Ok(config_home) = crate::config::xdg_config_home() else {
+        return true;
+    };
+    let Ok(text) = fs::read_to_string(config_home.join("plasma-org.kde.plasma.desktop-appletsrc"))
+    else {
+        return true;
+    };
+    config_references_image(&text, abs_path)
+}
+
+fn config_references_image(text: &str, abs_path: &Path) -> bool {
+    let needle = format!("file://{}", abs_path.display());
+    text.lines().any(|line| {
+        line.trim_start()
+            .strip_prefix("Image=")
+            .is_some_and(|value| value.trim() == needle)
+    })
 }
 
 fn apply_lock_screen(abs_path: &Path) -> Result<()> {
@@ -348,5 +397,31 @@ pub fn is_login_sync_initialized(target_path: &Path) -> bool {
             true
         }
         Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TARGET: &str = "/home/u/.cache/ddw/themes/T-1/Catalina_5.jpg";
+
+    #[test]
+    fn config_reference_matches_exact_image_line() {
+        let text = "[Containments][1][Wallpaper][org.kde.image][General]\nImage=file:///home/u/.cache/ddw/themes/T-1/Catalina_5.jpg\n";
+        assert!(config_references_image(text, Path::new(TARGET)));
+    }
+
+    #[test]
+    fn config_reference_ignores_similar_and_whitespace_variants() {
+        let other = "[General]\nImage=file:///home/u/.cache/ddw/themes/T-1/Catalina_2.jpg\n";
+        assert!(!config_references_image(other, Path::new(TARGET)));
+
+        let indented = "  Image=file:///home/u/.cache/ddw/themes/T-1/Catalina_5.jpg  \n";
+        assert!(config_references_image(indented, Path::new(TARGET)));
+
+        // 前缀相同但不是同一条路径，不能误判
+        let suffix = "Image=file:///home/u/.cache/ddw/themes/T-1/Catalina_5.jpg.bak\n";
+        assert!(!config_references_image(suffix, Path::new(TARGET)));
     }
 }

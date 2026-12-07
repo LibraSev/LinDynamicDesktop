@@ -26,6 +26,8 @@
 | 1g | 未安装服务时打开设置 → 服务 | 自启开关禁用，提示「请先安装服务。」 | ☐ | 先 `ddw service uninstall` 再开设置 |
 | 1h | 三处状态一致性：运行中执行 `rm -f $XDG_RUNTIME_DIR/ddw.pid` | 状态栏、设置页、托盘菜单都仍显示「运行中」（systemd 说 active） | ☐ | 之后 `systemctl --user restart ddw.service` |
 | 1i | 无主题时观察状态栏 | 「未配置主题」出现在自己的格子，守护进程格仍显示真实状态 | ☐ | 30s 定时器不得覆盖守护进程格 |
+| 1j | 注销后重新登录（Wayland 会话） | `journalctl --user -u ddw.service -b` 中**没有** `ordering cycle`，且 `systemctl --user is-active ddw.service` 为 `active` | ☐ | 单元若同时 `WantedBy=plasma-workspace.target` 与 `After=graphical-session.target`，systemd 会丢弃启动任务 |
+| 1k | 在时段边界前 1~2 分钟登录（例如日出段 07:29） | 桌面上出现的是当前时段的图，不是上一个时段；日志中 `plasma-apply-wallpaperimage exited successfully but plasmashell did not pick up` 最多出现 1~2 次后即成功 | ☐ | 守护进程常比 plasmashell 早几百毫秒启动，`desktops()` 为空时该命令会「成功但空转」，必须靠回读 appletsrc 触发重试 |
 | 2 | 选中 Zelda（元数据名为主题名） | 不冻结；预览与 20 格时间线在数秒内出现 | ☐ | 首次要解压，记录秒数 |
 | 3 | 点时间线第 3 格 | 预览与说明文字变化，**桌面壁纸不变** | ☐ | |
 | 4 | 点「立即应用当前时段」 | 桌面壁纸变化（< 2s） | ☐ | |

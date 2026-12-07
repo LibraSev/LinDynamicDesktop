@@ -228,6 +228,27 @@ systemctl --user status ddw.service
 journalctl --user -u ddw.service -n 50
 ```
 
+### Startup order
+
+Two ordering rules matter, both learned from real boots:
+
+- **Never add `After=graphical-session.target` to the unit.** It is pulled in by
+  `plasma-workspace.target` (`WantedBy`), and on KDE that target is itself
+  `Before=graphical-session.target`. Adding the line forms the cycle
+  `ddw → plasma-workspace → graphical-session → ddw`; systemd resolves it by deleting the
+  unit's start job (`Job ddw.service/start deleted to break ordering cycle`). The daemon
+  then never runs after login while `is-enabled` still says `enabled`, which looks exactly
+  like "autostart does not work". `After=plasma-plasmashell.service` alone is correct; run
+  `ddw service install --enable` again after upgrading from a build that wrote the old
+  template.
+- **The desktop wallpaper may be applied one or two seconds after login.** The daemon
+  normally starts a few hundred milliseconds before plasmashell finishes loading its QML.
+  During that window `plasma-apply-wallpaperimage` walks an empty `desktops()` array and
+  still exits 0, so on the startup path only the daemon reads
+  `plasma-org.kde.plasma.desktop-appletsrc` back after applying and retries (up to 5
+  attempts, 1/2/4/8 s) until `Image=file://…` really points at the target image. Regular
+  segment switches skip this check, because plasmashell is always ready by then.
+
 ### Autostart (Settings → Service)
 
 The **Start daemon at login** checkbox is exactly `systemctl --user enable ddw.service`:
@@ -249,6 +270,8 @@ active. If systemd cannot be reached, they all say "status unknown" instead of g
 |---|---|
 | `ddw apply` fails with `desktop wallpaper command exited with ...` | No running plasmashell, or you are not in a graphical session. Run `plasmashell --replace &` and retry |
 | The theme changed but the desktop did not | Wallpapers apply per activity; switching activity shows the old image. This is Plasma behaviour |
+| The desktop still shows the previous segment right after login | The daemon started before plasmashell was ready. It verifies the config read-back and retries for about 15 s after login, so this resolves itself; if it never does, check `systemctl --user is-active ddw.service` |
+| "Start daemon at login" is enabled but the daemon never runs | The unit created an ordering cycle and systemd dropped the start job. `journalctl --user -u ddw.service -b` shows `ordering cycle`; re-run `ddw service install --enable` to rewrite the unit, then `systemctl --user daemon-reload` |
 | The lock screen did not change | Check `DynamicMode=0` and `Image=` in `~/.config/kscreenlockerrc` |
 | The login screen still shows the old image | The one-time setup was not run, or `/var/lib/ddw` is not writable; check `login_sync_initialized` in `ddw info` |
 | The GUI won't start, complaining about PyQt6 | Use `/usr/bin/python3`, or `DDW_PYTHON=/usr/bin/python3 ddw-gui` |
@@ -295,7 +318,7 @@ Notes:
 ```bash
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test                       # 31 unit tests
+cargo test                       # 33 unit tests
 /usr/bin/python3 -m compileall -q gui
 
 ./verify/isolated-cli-smoke.sh   # CLI in an isolated environment (zero writes to the real system)

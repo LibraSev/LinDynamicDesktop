@@ -197,6 +197,25 @@ systemctl --user status ddw.service
 journalctl --user -u ddw.service -n 50
 ```
 
+### 启动顺序
+
+两条排序规则都来自真实开机的教训：
+
+- **单元里绝对不能加 `After=graphical-session.target`。** 本单元由
+  `plasma-workspace.target` 拉起（`WantedBy`），而 KDE 里该 target 本身是
+  `Before=graphical-session.target`。加上这一行就构成
+  `ddw → plasma-workspace → graphical-session → ddw` 的排序环，systemd 会直接
+  `Job ddw.service/start deleted to break ordering cycle`——表现为「登录后守护进程
+  根本没起来，但 `is-enabled` 一直是 `enabled`」，看着像自启失效。正确写法只保留
+  `After=plasma-plasmashell.service`；从写过旧模板的版本升级后，请再跑一次
+  `ddw service install --enable`。
+- **桌面壁纸可能在登录后一两秒才切换。** 守护进程通常比 plasmashell 加载完 QML 早
+  几百毫秒，这个窗口里 `plasma-apply-wallpaperimage` 遍历到的是空 `desktops()` 数组，
+  却仍然以 0 退出。所以只在启动路径上，守护进程会在应用后回读
+  `plasma-org.kde.plasma.desktop-appletsrc`，确认 `Image=file://…` 真的指向目标图，
+  否则重试（最多 5 次，间隔 1/2/4/8 s）。正常时段切换不做该检查，那时 plasmashell
+  必定已就绪。
+
 ### 开机自启（设置 → 服务）
 
 勾选「开机自启（守护进程）」等价于 `systemctl --user enable ddw.service`：只建立登录
@@ -215,6 +234,8 @@ active 即算「运行中」；systemd 不可达时三处统一显示「状态�
 |---|---|
 | `ddw apply` 报 `desktop wallpaper command exited with ...` | 没有运行中的 plasmashell，或不在图形会话里。`plasmashell --replace &` 后重试 |
 | 改了主题但桌面没变 | 壁纸按 activity 生效；切换 activity 会看到旧图。属 Plasma 行为 |
+| 登录后桌面还是上一时段的图 | 守护进程启动时 plasmashell 尚未就绪。启动路径会回读配置并重试，十几秒内自愈；若一直不变，先确认 `systemctl --user is-active ddw.service` |
+| 勾了「开机自启」但登录后守护进程没运行 | 单元存在排序环，systemd 丢弃了启动任务。`journalctl --user -u ddw.service -b` 里能看到 `ordering cycle`；重跑 `ddw service install --enable` 重写单元，再 `systemctl --user daemon-reload` |
 | 锁屏没变 | 检查 `~/.config/kscreenlockerrc` 里 `DynamicMode=0` 与 `Image=` 两项 |
 | 登录界面还是旧图 | 未执行一次性初始化，或 `/var/lib/ddw` 不可写；`ddw info` 看 `login_sync_initialized` |
 | GUI 起不来，提示缺 PyQt6 | 用 `/usr/bin/python3`，或 `DDW_PYTHON=/usr/bin/python3 ddw-gui` |
@@ -258,7 +279,7 @@ DDW_LANG=zh-CN
 ```bash
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test                       # 31 个单测
+cargo test                       # 33 个单测
 /usr/bin/python3 -m compileall -q gui
 
 ./verify/isolated-cli-smoke.sh   # 隔离环境跑 CLI（真实系统零写入）

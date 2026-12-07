@@ -19,7 +19,11 @@ pub fn render_user_unit(binary_path: &str) -> String {
         r#"[Unit]
 Description=Dynamic Desktop Wallpaper (.ddw) Daemon for KDE Plasma
 PartOf=graphical-session.target
-After=graphical-session.target plasma-plasmashell.service
+# 不要加 After=graphical-session.target：本单元由 plasma-workspace.target 拉起，
+# 而 plasma-workspace.target 是 Before=graphical-session.target，两者叠加会构成
+# ddw -> plasma-workspace -> graphical-session -> ddw 的排序环。systemd 遇到排序环
+# 会直接删掉 ddw.service/start，表现为登录后守护进程根本没有启动。
+After=plasma-plasmashell.service
 
 [Service]
 Type=simple
@@ -206,5 +210,17 @@ mod tests {
         let unit = render_user_unit("/usr/local/bin/ddw");
         assert!(unit.contains("ExecStart=/usr/local/bin/ddw daemon"));
         assert!(unit.contains("WantedBy=plasma-workspace.target"));
+        // 排序环回归保护：被 plasma-workspace.target 拉起的单元不能再 After 它后面的
+        // graphical-session.target，否则 systemd 会丢弃启动任务（见模板内注释）。
+        // 注释里允许出现该字符串，所以只看非注释行。
+        let effective: String = unit
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            !effective.contains("After=graphical-session.target"),
+            "unit would create an ordering cycle with plasma-workspace.target"
+        );
     }
 }
