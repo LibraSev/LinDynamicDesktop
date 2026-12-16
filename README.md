@@ -40,8 +40,9 @@ locally, so everything works **offline**. Target environment: Arch Linux + KDE P
   (`kscreenlockerrc`) and login screen (`/var/lib/ddw`, no root needed after a one-time
   sudo setup)
 - **GUI**: theme library, live preview, solar-time bar, 24-hour timeline and a
-  persistent tray icon; all heavy work (extraction, decoding, systemctl) runs on worker
-  threads
+  persistent tray icon; appearance can follow the system or be forced to dark/light;
+  Settings → Service shows daemon status and toggles autostart; all heavy work
+  (extraction, decoding, systemctl) runs on worker threads
 - **Theme compatibility**: `theme.json` is not mandatory — a metadata file named
   `<theme name>.json` works too
 - **Complete CLI**: `info --json` feeds scripts and the GUI; every piece of state is
@@ -67,7 +68,7 @@ sudo pacman -S rust python-pyqt6 qt6-wayland
 ## Installation
 
 ```bash
-git clone https://github.com/LibraSev/LinDynamicDesktop.git
+git clone https://github.com/<your-username>/LinDynamicDesktop.git
 cd LinDynamicDesktop
 ./install.sh                 # build and install into ~/.local
 ./install.sh --service       # also install and enable the systemd user service
@@ -125,17 +126,18 @@ Example output:
 ```
 $ ddw info
 Theme:   Mojave_Desert (~/Downloads/Mojave_Desert.ddw)
-Mode:    Solar | Lat: 39.9042, Lon: 116.4074 | Date: 2026-12-01
+Credits: Apple
+Mode:    Solar | Lat: <latitude>, Lon: <longitude> | Date: 2026-12-01
 Solar:   Dawn=06:47 Sunrise=07:17 GoldenEnd=07:59 Noon=12:04 GoldenStart=16:09 Sunset=16:51 Dusk=17:21
-Current: [白天] Mojave_Desert_3.jpg -> next switch at 2026-12-01 10:02:03
+Current: [Day] Mojave_Desert_3.jpg -> next switch at 2026-12-01 10:02:03
 
 24-hour Schedule:
-   夜晚   11-30 17:21 ~ 12-01 00:04  (id= 9) Mojave_Desert_9.jpg
-   日出   12-01 06:47 ~ 12-01 07:23  (id= 1) Mojave_Desert_1.jpg
-=> 白天   12-01 07:59 ~ 12-01 10:02  (id= 3) Mojave_Desert_3.jpg
+   Night · 11-30 17:21 ~ 12-01 00:04  (id= 9) Mojave_Desert_9.jpg
+   Sunrise · 12-01 06:47 ~ 12-01 07:23  (id= 1) Mojave_Desert_1.jpg
+=> Day · 12-01 07:59 ~ 12-01 10:02  (id= 3) Mojave_Desert_3.jpg
 ```
 
-*Output labels follow the interface language — see [Interface language](#interface-language).*
+*Labels follow the interface language — see [Interface language](#interface-language).*
 
 ## GUI
 
@@ -209,15 +211,24 @@ bash /tmp/ddw-login.sh          # will prompt for sudo
 The script creates `/var/lib/ddw` (owned by you), generates the current segment image,
 backs up `/etc/plasmalogin.conf` with a timestamp, writes
 `file:///var/lib/ddw/login.jpg`, reads it back to verify, restores the original owner,
-installs `ddw-login.service` (runs once before the login manager at boot) and
-`ddw-login-refresh.timer` (runs `apply --login-only` every 15 minutes, and catches up
-after boot/suspend via `Persistent=true`). The timer matters for the case where nobody
-is logged in for hours: with no user session there is no daemon, so without it the login
-screen would stay on the last segment written before logout. **After that, routine
-switching needs no root.**
+and installs three system units:
 
-It prints rollback commands at the end (including `chown nobody:nobody` and cleanup of
-`/var/lib/ddw`).
+- `ddw-login.service`: runs once before the login manager at boot so the very first
+  login screen already shows the current segment
+- `ddw-login-refresh.service`: `Type=oneshot`, runs `ddw apply --login-only` as your
+  user (`HOME` is set explicitly to your home directory)
+- `ddw-login-refresh.timer`: triggers that service every 15 minutes, catching up after
+  boot/suspend via `Persistent=true`
+
+The timer matters for the case where nobody is logged in for hours: with no user session
+there is no daemon, so without it the login screen would stay on the last segment written
+before logout. Existing installs from older versions only need to re-run the setup script
+to add `ddw-login-refresh.{service,timer}`; re-running it is safe (the config is backed up
+again with a new timestamp). **After that, routine switching needs no root.**
+
+To debug login-screen refreshes, check `systemctl status ddw-login-refresh.timer` and
+`journalctl -u ddw-login-refresh.service -n 20`. The script prints rollback commands at
+the end (including `chown nobody:nobody` and cleanup of `/var/lib/ddw`).
 
 ## Daemon
 
@@ -407,5 +418,7 @@ the property of their respective authors. See
 
 This removes only the files installed under your home directory. Config, cache and the
 theme library are kept and their paths printed. `/etc/plasmalogin.conf`, `/var/lib/ddw`
-and `/etc/systemd/system/ddw-login{,-refresh}.{service,timer}` are system-level changes;
-the script only prints rollback commands and never executes them.
+and the units `/etc/systemd/system/ddw-login.service`, `ddw-login-refresh.service` and
+`ddw-login-refresh.timer` are system-level changes; the script only prints rollback
+commands and never executes them. To remove those too, follow the commands printed at the
+end of `ddw service print-login-setup`.

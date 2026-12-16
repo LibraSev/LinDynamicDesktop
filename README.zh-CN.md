@@ -31,6 +31,7 @@ Rust 写的命令行 + 守护进程，PyQt6 写的图形界面。太阳位置本
 - **三处同步**：桌面（`plasma-apply-wallpaperimage`）、锁屏（`kscreenlockerrc`）、
   登录界面（`/var/lib/ddw`，一次性 sudo 初始化后日常免 root）
 - **图形界面**：主题库、实时预览、太阳时刻条、24 小时时间线、系统托盘常驻；
+  外观支持跟随系统 / 深色 / 浅色；设置 → 服务可查看守护进程状态并开关开机自启；
   所有重活（解压、解码、systemctl）都在工作线程
 - **主题兼容**：`theme.json` 不是硬性要求，元数据叫 `主题名.json` 也能加载
 - **CLI 完备**：`info --json` 给脚本和 GUI 用，状态全部可查询
@@ -55,7 +56,7 @@ sudo pacman -S rust python-pyqt6 qt6-wayland
 ## 安装
 
 ```bash
-git clone https://github.com/<你的用户名>/LinDynamicDesktop.git
+git clone https://github.com/<your-username>/LinDynamicDesktop.git
 cd LinDynamicDesktop
 ./install.sh                 # 构建并安装到 ~/.local
 ./install.sh --service       # 同时安装并启用 systemd 用户服务
@@ -111,7 +112,7 @@ ddw-gui                              # 打开图形界面
 ```
 $ ddw info
 Theme:   Mojave_Desert (~/下载/Mojave_Desert.ddw)
-Mode:    Solar | Lat: 39.9042, Lon: 116.4074 | Date: 2026-12-01
+Mode:    Solar | Lat: <latitude>, Lon: <longitude> | Date: 2026-12-01
 Solar:   Dawn=06:47 Sunrise=07:17 GoldenEnd=07:59 Noon=12:04 GoldenStart=16:09 Sunset=16:51 Dusk=17:21
 Current: [白天] Mojave_Desert_3.jpg -> next switch at 2026-12-01 10:02:03
 
@@ -181,12 +182,22 @@ bash /tmp/ddw-login.sh          # 会提示 sudo
 
 脚本会：创建 `/var/lib/ddw`（属主是你）、生成当前时段图片、时间戳备份
 `/etc/plasmalogin.conf`、写入 `file:///var/lib/ddw/login.jpg`、回读校验、
-恢复原属主，并安装两个单元：`ddw-login.service`（开机时在登录管理器之前跑一次）与
-`ddw-login-refresh.timer`（每 15 分钟跑一次 `apply --login-only`，`Persistent=true`
-保证开机/休眠后补跑）。后者是为「很久没人登录」的场景准备的：没有用户会话就没有守护
-进程，缺了它登录屏会停在你注销前最后写入的那个时段。**之后日常切换不需要 root。**
+恢复原属主，并安装三个系统单元：
 
-脚本最后会打印回滚命令（含 `chown nobody:nobody` 与 `/var/lib/ddw` 清理）。
+- `ddw-login.service`：开机时在登录管理器之前跑一次，保证首次启动的登录屏就是当前时段
+- `ddw-login-refresh.service`：`Type=oneshot`，以你的用户身份执行
+  `ddw apply --login-only`（`HOME` 显式指向你的家目录）
+- `ddw-login-refresh.timer`：每 15 分钟触发上面的 service，`Persistent=true` 保证
+  开机/休眠后补跑
+
+定时器是为「很久没人登录」的场景准备的：没有用户会话就没有守护进程，缺了它登录屏
+会停在你注销前最后写入的那个时段。已装过旧版本的用户重跑一次初始化脚本即可补装
+`ddw-login-refresh.{service,timer}`，重复执行是安全的（配置会重新做时间戳备份）。
+**之后日常切换不需要 root。**
+
+排查登录屏刷新问题时看 `systemctl status ddw-login-refresh.timer` 与
+`journalctl -u ddw-login-refresh.service -n 20`；脚本最后会打印回滚命令（含
+`chown nobody:nobody` 与 `/var/lib/ddw` 清理）。
 
 ## 守护进程
 
@@ -362,3 +373,7 @@ cargo test                       # 34 个单测
 只删用户级安装的文件。配置、缓存、主题库会保留并打印路径；
 `/etc/plasmalogin.conf`、`/var/lib/ddw`、`/etc/systemd/system/ddw-login{,-refresh}.{service,timer}`
 属于系统改动，脚本只打印回滚命令，不会自动执行。
+卸载时如需一并移除登录屏相关内容，参考 `ddw service print-login-setup` 末尾打印的命令：
+停用并删除 `/etc/systemd/system/ddw-login.service`、`ddw-login-refresh.service`、
+`ddw-login-refresh.timer`，恢复 `/etc/plasmalogin.conf` 的时间戳备份，并清理
+`/var/lib/ddw`。
