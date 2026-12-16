@@ -208,8 +208,12 @@ bash /tmp/ddw-login.sh          # will prompt for sudo
 
 The script creates `/var/lib/ddw` (owned by you), generates the current segment image,
 backs up `/etc/plasmalogin.conf` with a timestamp, writes
-`file:///var/lib/ddw/login.jpg`, reads it back to verify, restores the original owner and
-installs `ddw-login.service`, which runs before the login manager. **After that, routine
+`file:///var/lib/ddw/login.jpg`, reads it back to verify, restores the original owner,
+installs `ddw-login.service` (runs once before the login manager at boot) and
+`ddw-login-refresh.timer` (runs `apply --login-only` every 15 minutes, and catches up
+after boot/suspend via `Persistent=true`). The timer matters for the case where nobody
+is logged in for hours: with no user session there is no daemon, so without it the login
+screen would stay on the last segment written before logout. **After that, routine
 switching needs no root.**
 
 It prints rollback commands at the end (including `chown nobody:nobody` and cleanup of
@@ -273,7 +277,7 @@ active. If systemd cannot be reached, they all say "status unknown" instead of g
 | The desktop still shows the previous segment right after login | The daemon started before plasmashell was ready. It verifies the config read-back and retries for about 15 s after login, so this resolves itself; if it never does, check `systemctl --user is-active ddw.service` |
 | "Start daemon at login" is enabled but the daemon never runs | The unit created an ordering cycle and systemd dropped the start job. `journalctl --user -u ddw.service -b` shows `ordering cycle`; re-run `ddw service install --enable` to rewrite the unit, then `systemctl --user daemon-reload` |
 | The lock screen did not change | Check `DynamicMode=0` and `Image=` in `~/.config/kscreenlockerrc` |
-| The login screen still shows the old image | The one-time setup was not run, or `/var/lib/ddw` is not writable; check `login_sync_initialized` in `ddw info` |
+| The login screen still shows the old image | The one-time setup was not run, or `/var/lib/ddw` is not writable; check `login_sync_initialized` in `ddw info`. If it only is stale while nobody is logged in, `systemctl status ddw-login-refresh.timer` (see Lock screen and login screen) |
 | The GUI won't start, complaining about PyQt6 | Use `/usr/bin/python3`, or `DDW_PYTHON=/usr/bin/python3 ddw-gui` |
 | No tray icon | Wayland needs StatusNotifier support; without it the app quits on window close, which is expected |
 | Launcher / taskbar shows the generic file icon | KDE's sycoca or icon cache is stale. Run `kbuildsycoca6 --noincremental`; if that does not help, run `./verify/check-desktop-integration.sh` to pinpoint the broken link |
@@ -318,7 +322,7 @@ Notes:
 ```bash
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test                       # 33 unit tests
+cargo test                       # 34 unit tests
 /usr/bin/python3 -m compileall -q gui
 
 ./verify/isolated-cli-smoke.sh   # CLI in an isolated environment (zero writes to the real system)
@@ -403,5 +407,5 @@ the property of their respective authors. See
 
 This removes only the files installed under your home directory. Config, cache and the
 theme library are kept and their paths printed. `/etc/plasmalogin.conf`, `/var/lib/ddw`
-and `/etc/systemd/system/ddw-login.service` are system-level changes; the script only
-prints rollback commands and never executes them.
+and `/etc/systemd/system/ddw-login{,-refresh}.{service,timer}` are system-level changes;
+the script only prints rollback commands and never executes them.

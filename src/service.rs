@@ -148,10 +148,42 @@ EOF
 sudo systemctl daemon-reload
 sudo systemctl enable ddw-login.service
 
+# 7. 定时器：注销后无人登录的时段里也每 15 分钟刷新一次 login.jpg，
+#    否则整夜停在登录界面时那一屏会停在上一个时段（没有用户会话也就没有守护进程）。
+sudo tee /etc/systemd/system/ddw-login-refresh.service >/dev/null <<'EOF'
+[Unit]
+Description=Refresh LinDynamicDesktop login wallpaper (also while nobody is logged in)
+
+[Service]
+Type=oneshot
+User={user}
+Environment=HOME={home}
+ExecStart={bin_path} apply --login-only
+EOF
+
+sudo tee /etc/systemd/system/ddw-login-refresh.timer >/dev/null <<'EOF'
+[Unit]
+Description=Refresh LinDynamicDesktop login wallpaper every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now ddw-login-refresh.timer
+
 echo "登录界面动态壁纸初始化完成！"
 echo "回滚方式："
+echo "  sudo systemctl disable --now ddw-login-refresh.timer"
 echo "  sudo systemctl disable --now ddw-login.service"
-echo "  sudo rm -f /etc/systemd/system/ddw-login.service && sudo systemctl daemon-reload"
+echo "  sudo rm -f /etc/systemd/system/ddw-login.service \\"
+echo "             /etc/systemd/system/ddw-login-refresh.service \\"
+echo "             /etc/systemd/system/ddw-login-refresh.timer && sudo systemctl daemon-reload"
 echo "  sudo cp -a $CONF.ddw.bak.<时间戳> $CONF && sudo chown ${{ORIG_OWNER:-nobody:nobody}} $CONF"
 echo "  sudo rm -rf $LOGIN_DIR"
 "#,
@@ -203,6 +235,17 @@ mod tests {
             "path={}",
             path.display()
         );
+    }
+
+    #[test]
+    fn login_setup_script_installs_refresh_timer() {
+        // 注销后停在登录界面时没有守护进程，靠这个定时器继续刷新 login.jpg。
+        let script = print_login_setup_script().unwrap();
+        assert!(script.contains("ddw-login-refresh.service"));
+        assert!(script.contains("ddw-login-refresh.timer"));
+        assert!(script.contains("OnCalendar=*:0/15"));
+        assert!(script.contains("WantedBy=timers.target"));
+        assert!(script.contains("enable --now ddw-login-refresh.timer"));
     }
 
     #[test]

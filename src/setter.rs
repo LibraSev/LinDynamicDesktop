@@ -124,11 +124,12 @@ fn apply_desktop_with_retry(abs_path: &Path, cfg: &WallpaperConfig, retry: bool)
         match apply_desktop_once(abs_path, cfg, retry) {
             Ok(()) => return Ok(()),
             Err(e) => {
+                let detail = format!("{e:#}");
                 last_err = Some(e);
                 if attempt < max_attempts {
                     let delay = Duration::from_secs(1 << (attempt - 1).min(3));
                     eprintln!(
-                        "[ddw] desktop wallpaper attempt {attempt}/{max_attempts} failed, retrying in {}s...",
+                        "[ddw] desktop wallpaper attempt {attempt}/{max_attempts} failed: {detail}; retrying in {}s...",
                         delay.as_secs()
                     );
                     if !sleep_unless_signalled(delay) {

@@ -90,8 +90,11 @@ if [[ $DO_UNINSTALL -eq 1 ]]; then
   echo
   info "登录界面相关的系统改动需要手动回滚（脚本不自动动 /etc 与 /var）："
   cat <<'ROLLBACK'
+    sudo systemctl disable --now ddw-login-refresh.timer
     sudo systemctl disable --now ddw-login.service
-    sudo rm -f /etc/systemd/system/ddw-login.service
+    sudo rm -f /etc/systemd/system/ddw-login.service \
+               /etc/systemd/system/ddw-login-refresh.service \
+               /etc/systemd/system/ddw-login-refresh.timer
     sudo systemctl daemon-reload
     # 恢复登录界面配置（用安装时生成的带时间戳备份）
     sudo cp -f /etc/plasmalogin.conf.ddw.bak.<时间戳> /etc/plasmalogin.conf

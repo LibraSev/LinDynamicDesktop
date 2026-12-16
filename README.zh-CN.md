@@ -181,7 +181,10 @@ bash /tmp/ddw-login.sh          # 会提示 sudo
 
 脚本会：创建 `/var/lib/ddw`（属主是你）、生成当前时段图片、时间戳备份
 `/etc/plasmalogin.conf`、写入 `file:///var/lib/ddw/login.jpg`、回读校验、
-恢复原属主、安装开机前置的 `ddw-login.service`。**之后日常切换不需要 root。**
+恢复原属主，并安装两个单元：`ddw-login.service`（开机时在登录管理器之前跑一次）与
+`ddw-login-refresh.timer`（每 15 分钟跑一次 `apply --login-only`，`Persistent=true`
+保证开机/休眠后补跑）。后者是为「很久没人登录」的场景准备的：没有用户会话就没有守护
+进程，缺了它登录屏会停在你注销前最后写入的那个时段。**之后日常切换不需要 root。**
 
 脚本最后会打印回滚命令（含 `chown nobody:nobody` 与 `/var/lib/ddw` 清理）。
 
@@ -237,7 +240,7 @@ active 即算「运行中」；systemd 不可达时三处统一显示「状态�
 | 登录后桌面还是上一时段的图 | 守护进程启动时 plasmashell 尚未就绪。启动路径会回读配置并重试，十几秒内自愈；若一直不变，先确认 `systemctl --user is-active ddw.service` |
 | 勾了「开机自启」但登录后守护进程没运行 | 单元存在排序环，systemd 丢弃了启动任务。`journalctl --user -u ddw.service -b` 里能看到 `ordering cycle`；重跑 `ddw service install --enable` 重写单元，再 `systemctl --user daemon-reload` |
 | 锁屏没变 | 检查 `~/.config/kscreenlockerrc` 里 `DynamicMode=0` 与 `Image=` 两项 |
-| 登录界面还是旧图 | 未执行一次性初始化，或 `/var/lib/ddw` 不可写；`ddw info` 看 `login_sync_initialized` |
+| 登录界面还是旧图 | 未执行一次性初始化，或 `/var/lib/ddw` 不可写；`ddw info` 看 `login_sync_initialized`。若只是长时间无人登录后停在旧图，检查 `systemctl status ddw-login-refresh.timer`（见「锁屏与登录界面」） |
 | GUI 起不来，提示缺 PyQt6 | 用 `/usr/bin/python3`，或 `DDW_PYTHON=/usr/bin/python3 ddw-gui` |
 | 托盘图标不显示 | Wayland 需要 StatusNotifier 支持；此时关窗即退出，属预期行为 |
 | 启动器 / 任务栏显示默认「文件」图标 | KDE 的 sycoca 或图标缓存陈旧。运行 `kbuildsycoca6 --noincremental`；仍不行就跑 `./verify/check-desktop-integration.sh` 精确定位是哪一环断了 |
@@ -279,7 +282,7 @@ DDW_LANG=zh-CN
 ```bash
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test                       # 33 个单测
+cargo test                       # 34 个单测
 /usr/bin/python3 -m compileall -q gui
 
 ./verify/isolated-cli-smoke.sh   # 隔离环境跑 CLI（真实系统零写入）
@@ -357,5 +360,5 @@ cargo test                       # 33 个单测
 ```
 
 只删用户级安装的文件。配置、缓存、主题库会保留并打印路径；
-`/etc/plasmalogin.conf`、`/var/lib/ddw`、`/etc/systemd/system/ddw-login.service`
+`/etc/plasmalogin.conf`、`/var/lib/ddw`、`/etc/systemd/system/ddw-login{,-refresh}.{service,timer}`
 属于系统改动，脚本只打印回滚命令，不会自动执行。
